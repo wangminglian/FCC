@@ -43,6 +43,9 @@ class Storage:
                 """
                 CREATE TABLE IF NOT EXISTS routes (
                     id TEXT PRIMARY KEY,
+                    name TEXT DEFAULT '',
+                    description TEXT DEFAULT '',
+                    params_example TEXT DEFAULT '',
                     path TEXT NOT NULL,
                     script TEXT NOT NULL,
                     entry TEXT DEFAULT 'main',
@@ -53,6 +56,20 @@ class Storage:
                 )
                 """
             )
+            # 兼容旧版本缺失的列
+            try:
+                con.execute("ALTER TABLE routes ADD COLUMN name TEXT DEFAULT ''")
+            except sqlite3.OperationalError:
+                pass
+            try:
+                con.execute("ALTER TABLE routes ADD COLUMN description TEXT DEFAULT ''")
+            except sqlite3.OperationalError:
+                pass
+            try:
+                con.execute("ALTER TABLE routes ADD COLUMN params_example TEXT DEFAULT ''")
+            except sqlite3.OperationalError:
+                pass
+
             # Deduplicate existing routes by path (keep latest updated_at)
             try:
                 dups = list(con.execute("SELECT path FROM routes GROUP BY path HAVING COUNT(*)>1"))
@@ -222,9 +239,12 @@ class Storage:
     def list_routes(self) -> List[Dict[str, Any]]:
         items: List[Dict[str, Any]] = []
         with self._conn() as con:
-            for row in con.execute("SELECT id, path, script, entry, methods, active, created_at, updated_at FROM routes ORDER BY updated_at DESC"):
+            for row in con.execute("SELECT id, name, description, params_example, path, script, entry, methods, active, created_at, updated_at FROM routes ORDER BY updated_at DESC"):
                 items.append({
                     "id": row["id"],
+                    "name": (row["name"] or ''),
+                    "description": (row["description"] or ''),
+                    "params_example": (row["params_example"] or ''),
                     "path": row["path"],
                     "script": row["script"],
                     "entry": row["entry"],
@@ -239,18 +259,42 @@ class Storage:
 
     def add_route(self, route: Dict[str, Any]) -> Dict[str, Any]:
         now = _now()
+        name = (route.get("name") or "").strip()
+        description = (route.get("description") or "").strip()
+        params_raw = route.get("params_example")
+        if params_raw is None:
+            params_example = ""
+        elif isinstance(params_raw, str):
+            params_example = params_raw
+        else:
+            params_example = json.dumps(params_raw, ensure_ascii=False)
         with self._conn() as con:
             exists = con.execute("SELECT id FROM routes WHERE path=?", (route["path"],)).fetchone()
             if exists:
                 raise ValueError("route_path_exists")
             new_id = uuid.uuid4().hex
             con.execute(
-                "INSERT INTO routes(id, path, script, entry, methods, active, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
-                (new_id, route["path"], route["script"], route.get("entry", "main"), json.dumps(route.get("methods", ["POST"])), int(bool(route.get("active", True))), now, now)
+                "INSERT INTO routes(id, name, description, params_example, path, script, entry, methods, active, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    new_id,
+                    name,
+                    description,
+                    params_example,
+                    route["path"],
+                    route["script"],
+                    route.get("entry", "main"),
+                    json.dumps(route.get("methods", ["POST"])),
+                    int(bool(route.get("active", True))),
+                    now,
+                    now,
+                )
             )
             con.commit()
         r = {
             "id": new_id,
+            "name": name,
+            "description": description,
+            "params_example": params_example,
             "path": route["path"],
             "script": route["script"],
             "entry": route.get("entry", "main"),
@@ -266,6 +310,19 @@ class Storage:
     def update_route(self, rid: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         fields = []
         args: List[Any] = []
+        if "name" in patch:
+            fields.append("name=?"); args.append((patch.get("name") or "").strip())
+        if "description" in patch:
+            fields.append("description=?"); args.append((patch.get("description") or "").strip())
+        if "params_example" in patch:
+            raw = patch.get("params_example")
+            if raw is None:
+                params_val = ""
+            elif isinstance(raw, str):
+                params_val = raw
+            else:
+                params_val = json.dumps(raw, ensure_ascii=False)
+            fields.append("params_example=?"); args.append(params_val)
         if "path" in patch:
             # path conflict check
             with self._conn() as con:
