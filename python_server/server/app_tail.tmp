@@ -1,0 +1,113 @@
+﻿# ---------- API: Direct invoke ----------
+    @app.post("/api/invoke")
+    def api_invoke():
+        rid = gen_request_id()
+        body = request.get_json(silent=True) or {}
+        script = body.get("script")
+        entry = body.get("entry") or "main"
+        params = body.get("params") or {}
+        if not script:
+            return jsonify(err(rid, "missing field 'script'", 40001, 400)[0]), 400
+        try:
+            from .storage import os
+            script_path = os.path.join(storage.scripts_dir, storage._safe_script_name(script))
+            with open(script_path, 'r', encoding='utf-8') as f:
+                source = f.read()
+            result, dur = execute(source, entry, params, module_name=f"invoke_{script}", allowed_modules=(set([m["name"] for m in storage.list_allowed_modules()]) or None))
+            log_info("invoke_direct", rid, script=script, entry=entry, duration_ms=dur)
+            return jsonify(ok(rid, {"result": result, "duration_ms": dur})[0])
+        except Exception as e:
+            log_info("invoke_direct_error", rid, script=script, error=str(e))
+            return jsonify(err(rid, f"{type(e).__name__}: {e}", 50000, 500)[0]), 500
+
+    # ---------- Dynamic invoke catch-all under /invoke/* ----------
+    @app.route('/invoke/<path:rest>', methods=['GET', 'POST', 'PUT', 'DELETE'])
+    def dyn_invoke(rest: str):
+        rid = gen_request_id()
+        full_path = '/invoke/' + rest
+        # Find matching route
+        rts = storage.list_routes()
+        curr = next((x for x in rts if x.get('path') == full_path), None)
+        if curr is None:
+            return jsonify(err(rid, 'route_not_found', 40400, 404)[0]), 404
+        if not curr.get('active', True):
+            return jsonify(err(rid, 'route_inactive', 40301, 403)[0]), 403
+        methods = curr.get('methods') or ['POST']
+        if request.method not in methods:
+            return jsonify(err(rid, 'method_not_allowed', 40500, 405)[0]), 405
+        body = request.get_json(silent=True) or {}
+        params = body.get('params') if isinstance(body, dict) else None
+        if params is None:
+            params = {}
+        try:
+            from .storage import os
+            script_name = curr.get('script')
+            entry = (curr.get('entry') or 'main')
+            script_path = os.path.join(storage.scripts_dir, script_name)
+            with open(script_path, 'r', encoding='utf-8') as f:
+                source = f.read()
+            result, dur = execute(source, entry, params, module_name=f"route_{curr.get('id')}", allowed_modules=(set([m["name"] for m in storage.list_allowed_modules()]) or None))
+            data = {"result": result, "duration_ms": dur, "request_id": rid}
+            log_info('invoke', rid, path=full_path, script=script_name, entry=entry, duration_ms=dur)
+            return jsonify(data), 200
+        except Exception as e:
+            log_info('invoke_error', rid, path=full_path, error=str(e))
+            return jsonify(err(rid, f"{type(e).__name__}: {e}", 50000, 500)[0]), 500
+
+    # ---------- UI (SSR light) ----------
+    @app.get("/")
+    def index():
+        return redirect(url_for("ui_scripts"))
+    @app.get("/ui/scripts")
+    def ui_scripts():
+        # initial empty; frontend will fetch via API for search
+        return render_template("scripts_list.html")
+    @app.get("/ui/scripts/new")
+    def ui_new_script():
+        name = request.args.get("name") or time.strftime("script_%Y%m%d_%H%M%S.py")
+        template = request.args.get("template", "basic")
+        entry = request.args.get("entry", "main")
+        content = _template_content(template, entry)
+        return render_template("script_edit.html", name=name, description="", content=content, is_new=True)
+    @app.get("/ui/scripts/<path:name>")
+    def ui_edit_script(name: str):
+        s = storage.get_script(name)
+        if not s:
+            return render_template("script_edit.html", name=name, description="", content="", is_new=True)
+        return render_template("script_edit.html", name=s["name"], description=s.get("description") or "", content=s.get("content") or "", is_new=False)
+    @app.get("/ui/routes")
+    def ui_routes():
+        lst = storage.list_routes()
+        scripts = storage.list_scripts()
+        return render_template("routes_list.html", routes=lst, scripts=scripts)
+    @app.get("/ui/routes/new")
+    def ui_new_route():
+        scripts = storage.list_scripts()
+        return render_template("route_edit.html", scripts=scripts)
+    @app.get("/ui/invoke")
+    def ui_invoke():
+        lst = storage.list_routes()
+        return render_template("invoke_test.html", routes=lst)
+    @app.get("/ui/settings")
+    def ui_settings():
+        return render_template("settings.html")
+
+    return app
+
+
+# For flask run
+app = create_app()
+
+
+
+
+
+
+
+
+
+
+
+
+
+

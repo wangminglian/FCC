@@ -1,0 +1,58 @@
+﻿{% extends "layout.html" %}
+{% block content %}
+<div class="row">
+  <div class="col card">
+    <div class="card-body">
+      <h3 style="margin:0 0 6px;">脚本编辑: {{ name }}</h3>
+      <label>描述</label>
+      <input class="input" type="text" id="desc" value="{{ description }}" />
+      <label style="margin-top:8px;">脚本内容</label>
+      <textarea id="content" style="min-height:360px; font-family:Consolas, monospace;">{{ content }}</textarea>
+      <div style="margin-top:10px; display:flex; gap:10px;">
+        <button class="btn primary" onclick="save(false)">保存</button>
+        <button class="btn" onclick="save(true)">保存并测试</button>
+        <a class="btn" href="/ui/scripts">返回列表</a>
+      </div>
+    </div>
+  </div>
+  <div class="col card">
+    <div class="card-body">
+      <label>参数(JSON)</label>
+      <textarea id="params" style="min-height:160px; font-family:Consolas, monospace;">{ "name": "world" }</textarea>
+      <label>结果/日志</label>
+      <pre id="result" style="min-height:160px;"></pre>
+    </div>
+  </div>
+</div>
+<script>
+let CURRENT_NAME = {{ name|tojson }};
+let IS_NEW_STATE = {{ is_new|tojson }};
+async function save(andTest){
+  const content = document.getElementById('content').value;
+  const description = document.getElementById('desc').value;
+  let nameVal = CURRENT_NAME;
+  if(IS_NEW_STATE){
+    nameVal = prompt('请输入脚本名称', CURRENT_NAME) || CURRENT_NAME;
+  }
+  let r;
+  if(IS_NEW_STATE){
+    r = await apiFetch('/api/scripts', {method:'POST', body: JSON.stringify({name: nameVal, description, content, entry:'main'})});
+  } else {
+    r = await apiFetch('/api/scripts/'+encodeURIComponent(nameVal), {method:'PUT', body: JSON.stringify({description, content})});
+  }
+  if(r.status==200){
+    CURRENT_NAME = nameVal; IS_NEW_STATE = false;
+    if(andTest){ await testRun(); } else { alert('保存成功'); }
+  }else{
+    alert('保存失败: '+(r.json?.message||r.text));
+  }
+}
+async function testRun(){
+  if(IS_NEW_STATE){ alert('请先保存脚本再测试'); return; }
+  let params;
+  try{ params = JSON.parse(document.getElementById('params').value); }catch(e){ alert('JSON 解析失败: '+e); return; }
+  const r = await apiFetch('/api/scripts/'+encodeURIComponent(CURRENT_NAME)+':test', {method:'POST', body: JSON.stringify({params})});
+  document.getElementById('result').textContent = JSON.stringify(r.json||r.text, null, 2);
+}
+</script>
+{% endblock %}

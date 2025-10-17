@@ -1,0 +1,62 @@
+﻿{% extends "layout.html" %}
+{% block content %}
+<div class="card">
+  <div class="card-body">
+    <div class="toolbar">
+      <input class="input" type="text" id="q" placeholder="搜索脚本名称或描述" style="max-width:520px;"/>
+      <span class="tag">结果实时更新</span>
+    
+
+      <a class="btn primary" href="/ui/scripts/new">新增脚本</a>
+    </div>
+    <table class="table">
+      <thead>
+        <tr><th>名称</th><th>描述</th><th>创建时间</th><th>变更时间</th><th>大小</th><th>入口</th><th>操作</th></tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</div>
+<script>
+async function loadList(q){
+  const resp = await apiFetch('/api/scripts'+(q?('?q='+encodeURIComponent(q)):''));
+  const tb = document.getElementById('tbody');
+  if(resp.status!=200 || !resp.json){
+    tb.innerHTML = '<tr><td colspan="7">加载失败: '+(resp.text||resp.status)+'</td></tr>';
+    return;
+  }
+  const data = resp.json.data || [];
+  tb.innerHTML = '';
+  for(const s of data){
+    var name = s.name || '';
+    var desc = (s.description||'').replace(/</g,'&lt;');
+    var created = s.created_at_fmt||'';
+    var updated = s.updated_at_fmt||'';
+    var size = s.size||0;
+    var entry = s.entry||'';
+    var safeNameForOnclick = name.replace(/'/g, "&#39;");
+    var row = '<tr>'+
+      '<td>'+name+'</td>'+
+      '<td>'+desc+'</td>'+
+      '<td>'+created+'</td>'+
+      '<td>'+updated+'</td>'+
+      '<td>'+size+'</td>'+
+      '<td>'+entry+'</td>'+
+      '<td>'+
+        '<a class="btn" href="/ui/scripts/'+encodeURIComponent(name)+'">编辑</a> '+
+        '<button class="btn danger" onclick="delScript(\''+safeNameForOnclick+'\')">删除</button>'+
+      '</td>'+
+    '</tr>';
+    tb.insertAdjacentHTML('beforeend', row);
+  }
+}
+async function delScript(name){
+  if(!confirm('删除脚本 '+name+' ?')) return;
+  const r = await apiFetch('/api/scripts/'+encodeURIComponent(name), {method:'DELETE'});
+  if(r.status==200){ await loadList(document.getElementById('q').value.trim()); } else { alert('删除失败: '+(r.json?.message||r.text)); }
+}
+const q = document.getElementById('q');
+q.addEventListener('input', function(){ loadList(q.value.trim()); });
+window.addEventListener('DOMContentLoaded', function(){ loadList(''); });
+</script>
+{% endblock %}

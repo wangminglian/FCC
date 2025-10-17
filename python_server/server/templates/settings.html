@@ -1,0 +1,90 @@
+﻿{% extends "layout.html" %}
+{% block content %}
+<h2>设置</h2>
+<div id="statusBar" style="display:none; margin:8px 0; padding:8px; border:1px dashed #d1d5db; color:#374151;"></div>
+<div style="max-width:900px;">
+  <fieldset style="border:1px solid #e5e7eb; padding:12px;">
+    <legend>前端设置（本地）</legend>
+    <label>BaseURL</label>
+    <input type="text" id="baseUrl" placeholder="http://localhost:8080" />
+    <label>API Key</label>
+    <input type="text" id="apiKey" />
+    <div style="margin-top:8px;">
+      <button class="btn" onclick="saveLocal()">保存本地设置</button>
+    </div>
+    <p class="note">本地设置保存在浏览器 localStorage，仅影响前端请求。</p>
+  </fieldset>
+
+  <fieldset style="border:1px solid #e5e7eb; padding:12px; margin-top:12px;">
+    <legend>脚本导入白名单（数据库管理）</legend>
+    <div style="margin-bottom:8px;">
+      <input type="text" id="modInput" placeholder="输入模块名，回车添加，例如 requests" />
+      <button class="btn" onclick="addMod()">添加</button>
+      <button class="btn" id="btnInstallAll" onclick="installMissing()">安装全部缺失</button>
+      <button class="btn" onclick="loadMods()">刷新</button>
+    </div>
+    <div style="margin-bottom:8px;">
+      <label>PIP 镜像</label>
+      <input type="text" id="pipIndex" placeholder="如 https://pypi.tuna.tsinghua.edu.cn/simple" style="width:60%"/>
+      <button class="btn" onclick="savePipIndex()">保存镜像</button>
+      <label style="margin-left:16px;"><input type="checkbox" id="onlyBin" checked> 仅装二进制(避免本地编译)</label>
+      <label style="margin-left:16px;"><input type="checkbox" id="preRel"> 允许预发布版本</label>
+    </div>
+    <table style="width:100%; border-collapse:collapse;">
+      <thead>
+        <tr><th style="border:1px solid #e5e7eb; padding:6px;">模块名</th><th style="border:1px solid #e5e7eb; padding:6px;">已安装</th><th style="border:1px solid #e5e7eb; padding:6px;">版本</th><th style="border:1px solid #e5e7eb; padding:6px;">操作</th></tr>
+      </thead>
+      <tbody id="modsBody"></tbody>
+    </table>
+  </fieldset>
+</div>
+<script>
+function saveLocal(){ localStorage.setItem('pysv.baseUrl', baseUrl.value.trim()); localStorage.setItem('pysv.apiKey', apiKey.value.trim()); alert('已保存本地设置'); }
+function setLocalInputs(){ baseUrl.value = localStorage.getItem('pysv.baseUrl')||''; apiKey.value = localStorage.getItem('pysv.apiKey')||''; pipIndex.value = localStorage.getItem('pysv.pipIndex')||''; }
+function setBusy(message){
+  const el = document.getElementById('statusBar'); let dots=0; el.style.display='block'; el.style.color='#374151'; el.textContent = message;
+  const t = setInterval(()=>{ dots=(dots+1)%4; el.textContent = message + ' ' + '.'.repeat(dots); }, 500);
+  return function done(finalMsg, ok){ clearInterval(t); el.textContent = finalMsg; el.style.color = ok ? '#16a34a' : '#dc2626'; setTimeout(()=>{ el.style.display='none'; el.style.color='#374151'; }, 1800); };
+}
+async function loadMods(){
+  const r = await apiFetch('/api/whitelist');
+  const body = document.getElementById('modsBody'); body.innerHTML='';
+  if(r.status!=200){ body.innerHTML = `<tr><td colspan=4>读取失败: ${r.text||r.status}</td></tr>`; return; }
+  (r.json.data||[]).forEach(it=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td style=\"border:1px solid #e5e7eb; padding:6px;\">${it.name}</td>
+      <td style=\"border:1px solid #e5e7eb; padding:6px;\">${it.installed? '是':'否'}</td>
+      <td style=\"border:1px solid #e5e7eb; padding:6px;\">${it.version||''}</td>
+      <td style=\"border:1px solid #e5e7eb; padding:6px;\">
+        <button class=\"btn\" onclick=\"installOne(this,'${it.name}')\">安装</button>
+        <button class=\"btn danger\" onclick=\"delMod('${it.name}')\">移除</button>
+      </td>`;
+    body.appendChild(tr);
+  });
+}
+async function addMod(){ const v = modInput.value.trim(); if(!v) return; const r = await apiFetch('/api/whitelist', {method:'POST', body: JSON.stringify({name:v})}); if(r.status==200){ modInput.value=''; await loadMods(); } else { alert('添加失败: '+(r.json?.message||r.text)); } }
+async function delMod(name){ if(!confirm('移除 '+name+' ?')) return; const r = await apiFetch('/api/whitelist/'+encodeURIComponent(name), {method:'DELETE'}); if(r.status==200){ await loadMods(); } else { alert('移除失败: '+(r.json?.message||r.text)); } }
+async function installOne(btn, name){
+  btn.disabled = true; const stop = setBusy('安装 '+name+' 中...');
+  const body = { spec: name, pre: preRel.checked, only_binary: onlyBin.checked, upgrade: true, index_url: pipIndex.value.trim() };
+  try{
+    const r = await apiFetch('/api/whitelist/'+encodeURIComponent(name)+':install', {method:'POST', body: JSON.stringify(body)});
+    if(r.status==200){ stop('安装 '+name+' 成功', true); await loadMods(); }
+    else { stop('安装 '+name+' 失败', false); alert('安装失败: '+(r.json?.message||r.text)+'\n详情: '+JSON.stringify(r.json?.details||{}, null, 2)); }
+  } finally { btn.disabled=false; }
+}
+async function installMissing(){
+  const btn = document.getElementById('btnInstallAll'); if(btn) btn.disabled=true; const stop = setBusy('批量安装缺失模块中...');
+  const body = { pre: preRel.checked, only_binary: onlyBin.checked, upgrade: true, index_url: pipIndex.value.trim() };
+  try{
+    const r = await apiFetch('/api/whitelist:install_missing', {method:'POST', body: JSON.stringify(body)});
+    if(r.status==200){ stop('批量安装完成', true); await loadMods(); }
+    else { stop('批量安装失败', false); alert('安装失败: '+(r.json?.message||r.text)+'\n详情: '+JSON.stringify(r.json?.details||{}, null, 2)); }
+  } finally { if(btn) btn.disabled=false; }
+}
+function savePipIndex(){ localStorage.setItem('pysv.pipIndex', pipIndex.value.trim()); alert('已保存镜像'); }
+window.addEventListener('DOMContentLoaded', ()=>{ setLocalInputs(); loadMods(); });
+</script>
+{% endblock %}
+

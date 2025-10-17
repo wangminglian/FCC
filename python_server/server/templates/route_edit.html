@@ -1,0 +1,57 @@
+﻿{% extends "layout.html" %}
+{% block content %}
+<h2>{{ '编辑路由' if route else '新建路由' }}</h2>
+<div class="card"><div class="card-body" style="max-width:720px;">
+  <label>路径 Path</label>
+  <input class="input" type="text" id="path" value="{{ route.path if route else '/invoke/hello' }}" />
+  <label>HTTP 方法</label>
+  <label><input type="checkbox" name="m" value="GET"> GET</label>
+  <label><input type="checkbox" name="m" value="POST"> POST</label>
+  <label><input type="checkbox" name="m" value="PUT"> PUT</label>
+  <label><input type="checkbox" name="m" value="DELETE"> DELETE</label>
+  <label>脚本</label>
+  <select class="input" id="script">
+    {% for s in scripts %}
+    <option value="{{ s.name }}" {% if route and s.name==route.script %}selected{% endif %}>{{ s.name }}</option>
+    {% endfor %}
+  </select>
+  <label>入口函数</label>
+  <input class="input" type="text" id="entry" value="{{ route.entry if route else 'main' }}" />
+  <label>启用</label>
+  <select class="input" id="active">
+    <option value="true" {% if not route or route.active %}selected{% endif %}>是</option>
+    <option value="false" {% if route and not route.active %}selected{% endif %}>否</option>
+  </select>
+  <div style="margin-top:8px;">
+    <button class="btn primary" onclick="save()">保存</button>
+    <a class="btn" href="/ui/routes">返回列表</a>
+  </div>
+</div></div><script>
+const RID = {{ route.id|tojson if route else 'null' }};
+function initMethods(){
+  {% if route %}
+  const ms = {{ route.methods|tojson }};
+  document.querySelectorAll('input[name=m]').forEach(ch=>{ ch.checked = ms.includes(ch.value); });
+  {% else %}
+  document.querySelectorAll('input[name=m]').forEach(ch=>{ if(ch.value==='POST') ch.checked=true; });
+  {% endif %}
+}
+async function save(){
+  const path = document.getElementById('path').value.trim();
+  const ms = Array.from(document.querySelectorAll('input[name=m]:checked')).map(x=>x.value);
+  const script = document.getElementById('script').value.trim();
+  const entry = document.getElementById('entry').value.trim();
+  const active = document.getElementById('active').value==='true';
+  const body = {path, methods: ms, script, entry, active};
+  if(RID){
+    const r = await apiFetch('/api/routes/'+RID, {method:'PUT', body: JSON.stringify(body)});
+    if(r.status==200){ alert('已保存'); location.href='/ui/routes'; } else { alert('保存失败: '+(r.json?.message||r.text)); }
+  }else{
+    const r = await apiFetch('/api/routes', {method:'POST', body: JSON.stringify(body)});
+    if(r.status==200){ alert('创建成功'); location.href='/ui/routes'; } else { alert('失败: '+(r.json?.message||r.text)); }
+  }
+}
+initMethods();
+</script>
+{% endblock %}
+

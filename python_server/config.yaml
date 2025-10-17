@@ -1,0 +1,14 @@
+﻿port: 8080
+host: "0.0.0.0"
+cors:
+  allow_origin: "*"
+  allow_headers:
+    - "Content-Type"
+    - "X-API-Key"
+api_key: ""
+db_path: D:/code/FCC/python_server/data.db
+debug: true
+allowed_modules:
+
+unsafe_allow_all_imports: true
+

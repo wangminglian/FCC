@@ -1,0 +1,36 @@
+﻿{% extends "layout.html" %}
+{% block content %}
+<h2>调用测试</h2>
+<div class="row">
+  <div class="col">
+    <label>选择路由</label>
+    <select id="routeSel">
+      <option value="">-- 选择或自定义 Path --</option>
+      {% for r in routes %}
+      <option value="{{ r.path }}">{{ r.path }} ({{ r.methods|join(',') }})</option>
+      {% endfor %}
+    </select>
+    <label>自定义 Path</label>
+    <input type="text" id="path" placeholder="/invoke/hello" />
+    <label>请求体(JSON)</label>
+    <textarea id="body">{ "params": { "name": "world" } }</textarea>
+    <div style="margin-top:8px;">
+      <button class="btn primary" onclick="sendReq()">发送请求</button>
+    </div>
+  </div>
+  <div class="col">
+    <label>响应</label>
+    <pre id="resp"></pre>
+  </div>
+</div>
+<script>
+async function sendReq(){
+  const sel = document.getElementById('routeSel').value;
+  const path = document.getElementById('path').value || sel;
+  if(!path){ alert('请选择或输入 Path'); return; }
+  let body; try { body = JSON.parse(document.getElementById('body').value); } catch(e){ alert('JSON 错误: '+e); return; }
+  const r = await apiFetch(path, {method:'POST', body: JSON.stringify(body)});
+  document.getElementById('resp').textContent = JSON.stringify(r.json||r.text, null, 2);
+}
+</script>
+{% endblock %}

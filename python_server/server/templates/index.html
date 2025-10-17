@@ -1,0 +1,12 @@
+﻿{% extends "layout.html" %}
+{% block content %}
+<h2>Dashboard</h2>
+<p>健康检查：</p>
+<pre id="health"></pre>
+<script>
+(async function(){
+  const r = await apiFetch('/healthz');
+  document.getElementById('health').textContent = JSON.stringify(r.json||r.text, null, 2);
+})();
+</script>
+{% endblock %}

@@ -25,7 +25,7 @@
 - 后端：Flask（轻量）
   - 动态路由注册：运行期加载/更新路由映射
   - 脚本引擎：受控 `exec` 加载模块并调用入口函数（安全注意事项见 §10）
-  - 文件系统：管理脚本与路由配置（JSON/YAML）
+  - 文件系统：脚本文件；SQLite：脚本与路由元数据
 - 前端：HTML5 + Bootstrap + CodeMirror（脚本编辑器）
 - 接口：RESTful + CORS
 - 可观测：结构化 info 日志、健康检查 `/healthz`、可选 `/metrics`（Prometheus）
@@ -36,7 +36,7 @@
 - 编辑脚本：在线编辑（语法高亮、自动缩进、保存）
 - 删除脚本：从文件系统移除
 - 测试脚本：界面输入 JSON 参数，执行并展示结果/错误/耗时
-- 列表与搜索：按名称、大小、修改时间、内容关键字
+- 列表与搜索：按名称/描述搜索；显示描述、创建时间、变更时间（YYYY-MM-DD HH:MM:SS）
 
 模板建议（示例字段）：
 - 空白：最小结构
@@ -81,18 +81,21 @@
 - 兼容性：Linux 优先，提供最小依赖安装与启动脚本
 
 ## 7. 数据结构
-### 7.1 脚本（Script）
+### 7.1 脚本（Script）`/api/scripts` 列表与详情返回（节选）
 ```json
 {
   "name": "script_name.py",
-  "entry": "main",          
-  "content": "# Python脚本内容",
+  "entry": "main",
+  "description": "示例脚本",
   "size": 1024,
-  "last_modified": 1625097600
+  "created_at": 1625097600,
+  "created_at_fmt": "2021-07-01 00:00:00",
+  "updated_at": 1625184000,
+  "updated_at_fmt": "2021-07-02 00:00:00"
 }
 ```
-
 ### 7.2 路由（Route）
+ 路由（Route）
 ```json
 {
   "id": "unique_id",
@@ -126,11 +129,12 @@
 
 ### 8.1 脚本管理
 - GET `/api/scripts`
-- POST `/api/scripts` body: `{name, content, entry}`
+  - 查询参数：`q?`（按名称/描述模糊搜索）
+- POST `/api/scripts` body: `{name, content?, entry?, description?}`
 - GET `/api/scripts/{name}`
-- PUT `/api/scripts/{name}` body: `{content?, entry?}`
+- PUT `/api/scripts/{name}` body: `{content?, entry?, description?}`
 - DELETE `/api/scripts/{name}`
-- POST `/api/scripts/{name}:test` body: `{params:{...}}`
+- POST `/api/scripts/{name}:test` body: `{params:{...}, entry?}`
 
 ### 8.2 路由管理
 - GET `/api/routes`
@@ -161,8 +165,10 @@
   - 资源配额（可选）：执行超时、内存上限；必要时采用子进程沙箱执行。
 
 ## 11. 配置与存储
-- 无数据库：脚本文件存储于 `scripts/`，路由配置存储于 `routes.json`。
-- 配置文件：`config.yaml`（端口、CORS、鉴权、日志、脚本目录）。
+- 存储：
+  - 脚本文件：存放于 `scripts/` 目录，仅脚本源代码写入文件
+  - 元数据：全部采用 SQLite（`db_path` 指定，默认 `python_server/data.db`），包含脚本（名称/描述/入口/创建时间/变更时间）与路由（路径/方法/脚本/入口/状态/时间）
+- 配置文件：`config.yaml`（端口、CORS、鉴权、脚本目录、`db_path`）。
 
 ## 12. 部署与运行（Linux）
 - 依赖安装：
@@ -197,7 +203,8 @@ gunicorn -w 4 -b 0.0.0.0:8080 server.app:app
 ```bash
 curl -X POST http://localhost:8080/api/scripts \
   -H "Content-Type: application/json" \
-  -d '{"name":"hello.py","entry":"main","content":"def main(params):\n    return {\"message\": \"hi\"}"}'
+  -d '{"name":"hello.py","entry":"main","description":"打招呼","content":"def main(params):
+    return {"message": "hi"}"}'
 ```
 - 绑定路由：
 ```bash
@@ -218,4 +225,5 @@ curl -X POST http://localhost:8080/invoke/hello \
 - 文件并发写入：对脚本/路由写操作加文件锁；变更触发热加载。
 
 ## 17. 变更记录
-- v0.1（本次）：首版需求文档，覆盖功能/非功能、API、日志、安全、部署。
+- v0.1：首版需求文档，覆盖功能/非功能、API、日志、安全、部署。
+- v0.2：脚本与路由元数据改为 SQLite 存储；脚本列表支持搜索与显示描述、创建/变更时间（YYYY-MM-DD HH:MM:SS）；API 新增 `description` 字段与 `q` 查询参数。

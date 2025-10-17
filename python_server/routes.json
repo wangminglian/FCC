@@ -1,0 +1,12 @@
+[
+  {
+    "id": "ca0c1864f6b0453c99b7f6eb518ea1c9",
+    "path": "/invoke/hello",
+    "script": "hello.py",
+    "entry": "main",
+    "methods": [
+      "POST"
+    ],
+    "active": true
+  }
+]

@@ -1,0 +1,313 @@
+﻿from __future__ import annotations
+import os
+import time
+from typing import Any, Dict
+
+from flask import Flask, jsonify, request, render_template, redirect, url_for
+
+from .utils import gen_request_id, ok, err, load_config, check_api_key, log_info
+from .storage import Storage
+from .script_engine import execute
+from .routes import RouteManager
+
+
+def create_app() -> Flask:
+    cfg = load_config()
+    app = Flask(__name__, static_folder="static", template_folder="templates")
+    app.config["PYSV_CFG"] = cfg
+
+    storage = Storage(cfg["scripts_dir"], cfg["db_path"])
+    route_mgr = RouteManager(app, storage)
+    # Pre-register existing routes (before first request)
+    route_mgr.load_and_register_all()
+
+    # CORS headers
+    @app.after_request
+    def add_cors(resp):
+        cors = cfg.get("cors", {})
+        allow_origin = cors.get("allow_origin", "*")
+        allow_headers = cors.get("allow_headers", ["Content-Type", "X-API-Key"]) or ["Content-Type", "X-API-Key"]
+        resp.headers["Access-Control-Allow-Origin"] = allow_origin
+        resp.headers["Access-Control-Allow-Headers"] = ", ".join(allow_headers)
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+        return resp
+
+    # Simple API key enforcement for /api/* (OPTIONS exempt)
+    @app.before_request
+    def check_auth():
+        if request.method == "OPTIONS":
+            return ("", 204)
+        if request.path.startswith("/api/"):
+            ok_key, msg = check_api_key(cfg, dict(request.headers))
+            if not ok_key:
+                rid = gen_request_id()
+                return jsonify(err(rid, msg, 40300, 403)[0]), 403
+        return None
+
+    # ---------- Health ----------
+    @app.get("/healthz")
+    def healthz():
+        rid = gen_request_id()
+        data = {"status": "ok"}
+        return jsonify(ok(rid, data)[0])
+
+    # ---------- API: Scripts ----------
+    @app.get("/api/scripts")
+    def api_list_scripts():
+        rid = gen_request_id()
+        q = request.args.get("q")
+        lst = storage.list_scripts(q)
+        return jsonify(ok(rid, lst)[0])
+
+    def _template_content(which: str, entry: str = "main") -> str:
+        if which == "blank":
+            return f"def {entry}(params):\n    return params\n"
+        if which == "get":
+            return f"def {entry}(params):\n    name = params.get('name','world')\n    return {{'method': 'GET', 'message': f'hi {{name}}'}}\n"
+        if which == "post":
+            return f"def {entry}(params):\n    name = params.get('name','world')\n    return {{'method': 'POST', 'message': f'hi {{name}}'}}\n"
+        if which == "advanced":
+            return (
+                "class ValidationError(Exception):\n    pass\n\n"
+                f"def {entry}(params):\n    if not isinstance(params, dict):\n        raise ValidationError('params must be dict')\n    # TODO: add checks\n    return {{'ok': True, 'echo': params}}\n"
+            )
+        # basic
+        return f"def {entry}(params):\n    name = params.get('name','world')\n    return {{'message': f'hi {{name}}'}}\n"
+
+    @app.post("/api/scripts")
+    def api_create_script():
+        rid = gen_request_id()
+        body = request.get_json(silent=True) or {}
+        name = (body.get("name") or "").strip()
+        entry = (body.get("entry") or "main").strip() or "main"
+        template = (body.get("template") or "basic").strip().lower() or "basic"
+        description = (body.get("description") or "").strip()
+        content = body.get("content")
+        if not name:
+            return jsonify(err(rid, "missing field 'name'", 40001, 400)[0]), 400
+        if content is None:
+            content = _template_content(template, entry)
+        info = storage.save_script(name, content, description=description, entry=entry)
+        log_info("create_script", rid, name=info.get("name"))
+        return jsonify(ok(rid, info)[0])
+
+    @app.get("/api/scripts/<path:name>")
+    def api_get_script(name: str):
+        rid = gen_request_id()
+        s = storage.get_script(name)
+        if not s:
+            return jsonify(err(rid, "not_found", 40400, 404)[0]), 404
+        return jsonify(ok(rid, s)[0])
+
+    @app.put("/api/scripts/<path:name>")
+    def api_update_script(name: str):
+        rid = gen_request_id()
+        body = request.get_json(silent=True) or {}
+        content = body.get("content")
+        entry = body.get("entry")
+        description = body.get("description")
+        if content is None and entry is None and description is None:
+            return jsonify(err(rid, "nothing to update", 40002, 400)[0]), 400
+        info = storage.save_script(name, content, description=description, entry=entry)
+        log_info("update_script", rid, name=info.get("name"))
+        return jsonify(ok(rid, info)[0])
+
+    @app.delete("/api/scripts/<path:name>")
+    def api_delete_script(name: str):
+        rid = gen_request_id()
+        ok_del = storage.delete_script(name)
+        if not ok_del:
+            return jsonify(err(rid, "not_found", 40400, 404)[0]), 404
+        log_info("delete_script", rid, name=name)
+        return jsonify(ok(rid, True)[0])
+
+    # colon variant in doc; also provide /test variant
+    @app.post("/api/scripts/<path:name>:test")
+    @app.post("/api/scripts/<path:name>/test")
+    def api_test_script(name: str):
+        rid = gen_request_id()
+        body = request.get_json(silent=True) or {}
+        params = body.get("params") or {}
+        try:
+            # Allow override entry for testing
+            entry = (body.get("entry") or "").strip()
+            from .storage import os
+            script_path = os.path.join(storage.scripts_dir, storage._safe_script_name(name))
+            with open(script_path, 'r', encoding='utf-8') as f:
+                source = f.read()
+            if not entry:
+                gs = storage.get_script(name)
+                entry = gs.get("entry", "main") if gs else "main"
+            result, dur = execute(source, entry, params, module_name=f"test_{name}")
+            return jsonify(ok(rid, {"result": result, "duration_ms": dur})[0])
+        except Exception as e:
+            return jsonify(err(rid, f"{type(e).__name__}: {e}", 50000, 500)[0]), 500
+
+    # ---------- API: Routes ----------
+    @app.get("/api/routes")
+    def api_list_routes():
+        rid = gen_request_id()
+        return jsonify(ok(rid, storage.list_routes())[0])
+
+    @app.post("/api/routes")
+    def api_create_route():
+        rid = gen_request_id()
+        body = request.get_json(silent=True) or {}
+        required = ["path", "script"]
+        for k in required:
+            if not body.get(k):
+                return jsonify(err(rid, f"missing field '{k}'", 40001, 400)[0]), 400
+        try:\n            r = storage.add_route(body)\n        except ValueError as e:\n            if str(e)=="route_path_exists":\n                rid_conf = gen_request_id()\n                return jsonify(err(rid_conf, "route_path_exists", 40900, 409)[0]), 409\n            else:\n                raise
+        # Try to register if still in setup phase; otherwise fallback to /invoke/* catch-all
+        try:
+            route_mgr._ensure_registered(r)
+        except AssertionError:
+            pass
+        log_info("create_route", rid, id=r.get("id"), path=r.get("path"))
+        return jsonify(ok(rid, r)[0])
+
+    @app.put("/api/routes/<rid>")
+    def api_update_route(rid: str):
+        rid_req = gen_request_id()
+        patch = request.get_json(silent=True) or {}
+        try:\n            r = storage.update_route(rid, patch)\n        except ValueError as e:\n            if str(e)=="route_path_exists":\n                return jsonify(err(rid_req, "route_path_exists", 40900, 409)[0]), 409\n            else:\n                raise\n        if not r:
+            return jsonify(err(rid_req, "not_found", 40400, 404)[0]), 404
+        try:
+            route_mgr._ensure_registered(r)
+        except AssertionError:
+            pass
+        log_info("update_route", rid_req, id=rid, path=r.get("path"))
+        return jsonify(ok(rid_req, r)[0])
+
+    @app.delete("/api/routes/<rid>")
+    def api_delete_route(rid: str):
+        rid_req = gen_request_id()
+        ok_del = storage.delete_route(rid)
+        if not ok_del:
+            return jsonify(err(rid_req, "not_found", 40400, 404)[0]), 404
+        log_info("delete_route", rid_req, id=rid)
+        return jsonify(ok(rid_req, True)[0])
+
+    @app.post("/api/routes/<rid>:toggle")
+    def api_toggle_route(rid: str):
+        rid_req = gen_request_id()
+        body = request.get_json(silent=True) or {}
+        active = bool(body.get("active", True))
+        r = storage.update_route(rid, {"active": active})
+        if not r:
+            return jsonify(err(rid_req, "not_found", 40400, 404)[0]), 404
+        log_info("toggle_route", rid_req, id=rid, active=active)
+        return jsonify(ok(rid_req, r)[0])
+
+    # ---------- API: Direct invoke ----------
+    @app.post("/api/invoke")
+    def api_invoke():
+        rid = gen_request_id()
+        body = request.get_json(silent=True) or {}
+        script = body.get("script")
+        entry = body.get("entry") or "main"
+        params = body.get("params") or {}
+        if not script:
+            return jsonify(err(rid, "missing field 'script'", 40001, 400)[0]), 400
+        try:
+            from .storage import os
+            script_path = os.path.join(storage.scripts_dir, storage._safe_script_name(script))
+            with open(script_path, 'r', encoding='utf-8') as f:
+                source = f.read()
+            result, dur = execute(source, entry, params, module_name=f"invoke_{script}")
+            log_info("invoke_direct", rid, script=script, entry=entry, duration_ms=dur)
+            return jsonify(ok(rid, {"result": result, "duration_ms": dur})[0])
+        except Exception as e:
+            log_info("invoke_direct_error", rid, script=script, error=str(e))
+            return jsonify(err(rid, f"{type(e).__name__}: {e}", 50000, 500)[0]), 500
+
+    # ---------- Dynamic invoke catch-all under /invoke/* ----------
+    @app.route('/invoke/<path:rest>', methods=['GET', 'POST', 'PUT', 'DELETE'])
+    def dyn_invoke(rest: str):
+        rid = gen_request_id()
+        full_path = '/invoke/' + rest
+        # Find matching route
+        rts = storage.list_routes()
+        curr = next((x for x in rts if x.get('path') == full_path), None)
+        if curr is None:
+            return jsonify(err(rid, 'route_not_found', 40400, 404)[0]), 404
+        if not curr.get('active', True):
+            return jsonify(err(rid, 'route_inactive', 40301, 403)[0]), 403
+        methods = curr.get('methods') or ['POST']
+        if request.method not in methods:
+            return jsonify(err(rid, 'method_not_allowed', 40500, 405)[0]), 405
+        body = request.get_json(silent=True) or {}
+        params = body.get('params') if isinstance(body, dict) else None
+        if params is None:
+            params = {}
+        try:
+            from .storage import os
+            script_name = curr.get('script')
+            entry = (curr.get('entry') or 'main')
+            script_path = os.path.join(storage.scripts_dir, script_name)
+            with open(script_path, 'r', encoding='utf-8') as f:
+                source = f.read()
+            result, dur = execute(source, entry, params, module_name=f"route_{curr.get('id')}")
+            data = {"result": result, "duration_ms": dur, "request_id": rid}
+            log_info('invoke', rid, path=full_path, script=script_name, entry=entry, duration_ms=dur)
+            return jsonify(data), 200
+        except Exception as e:
+            log_info('invoke_error', rid, path=full_path, error=str(e))
+            return jsonify(err(rid, f"{type(e).__name__}: {e}", 50000, 500)[0]), 500
+
+    # ---------- UI (SSR light) ----------
+    @app.get("/")
+    def index():
+        return redirect(url_for("ui_scripts"))
+
+    @app.get("/ui/scripts")
+    def ui_scripts():
+        # initial empty; frontend will fetch via API for search
+        return render_template("scripts_list.html")
+
+    @app.get("/ui/scripts/new")
+    def ui_new_script():
+        name = request.args.get("name") or time.strftime("script_%Y%m%d_%H%M%S.py")
+        template = request.args.get("template", "basic")
+        entry = request.args.get("entry", "main")
+        content = _template_content(template, entry)
+        return render_template("script_edit.html", name=name, description="", content=content, is_new=True)
+
+    @app.get("/ui/scripts/<path:name>")
+    def ui_edit_script(name: str):
+        s = storage.get_script(name)
+        if not s:
+            return render_template("script_edit.html", name=name, description="", content="", is_new=True)
+        return render_template("script_edit.html", name=s["name"], description=s.get("description") or "", content=s.get("content") or "", is_new=False)
+
+    @app.get("/ui/routes")
+    def ui_routes():
+        lst = storage.list_routes()
+        scripts = storage.list_scripts()
+        return render_template("routes_list.html", routes=lst, scripts=scripts)
+
+    @app.get("/ui/routes/new")
+    def ui_new_route():
+        scripts = storage.list_scripts()
+        return render_template("route_edit.html", scripts=scripts)
+
+    @app.get("/ui/invoke")
+    def ui_invoke():
+        lst = storage.list_routes()
+        return render_template("invoke_test.html", routes=lst)
+
+    @app.get("/ui/settings")
+    def ui_settings():
+        return render_template("settings.html")
+
+    return app
+
+
+# For flask run
+app = create_app()
+
+
+
+
+
+

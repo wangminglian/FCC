@@ -1,0 +1,10 @@
+from server.app import create_app
+app = create_app()
+client = app.test_client()
+print('ui_invoke', client.get('/ui/invoke').status_code)
+resp = client.get('/api/scripts')
+print('api_scripts', resp.status_code)
+print('api_scripts_json', resp.is_json, resp.json)
+resp2 = client.get('/api/whitelist')
+print('api_whitelist', resp2.status_code)
+print('api_whitelist_json', resp2.is_json, resp2.json)
