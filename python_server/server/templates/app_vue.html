@@ -331,36 +331,39 @@
           <el-tag type="info">{{ t('routes.tip') }}</el-tag>
           <el-button type="primary" @click="add">{{ t('routes.add') }}</el-button>
         </div>
-        <el-table :data="routes" stripe size="small" style="width:100%;">
-          <el-table-column :label="t('routes.nameLabel')" min-width="150">
+        <el-table :data="routes" stripe size="small" class="routes-table" style="width:100%;">
+          <el-table-column :label="t('routes.nameLabel')" min-width="220">
             <template #default="scope">
-              <span>{{ scope.row.name || '--' }}</span>
+              <div class="route-basic">
+                <span class="route-name">{{ scope.row.name || '--' }}</span>
+                <span class="route-path">{{ scope.row.path || '--' }}</span>
+              </div>
             </template>
           </el-table-column>
-          <el-table-column prop="path" :label="t('routes.path')" min-width="180"></el-table-column>
-          <el-table-column :label="t('routes.descLabel')" min-width="180" show-overflow-tooltip>
+          <el-table-column :label="t('routes.descLabel')" min-width="260">
             <template #default="scope">
-              <span>{{ scope.row.description || t('common.none') }}</span>
+              <div class="route-desc">{{ scope.row.description || t('common.none') }}</div>
+              <div class="route-extra">
+                <span class="route-extra-label">{{ t('routes.paramsExample') }}：</span>
+                <el-popover v-if="scope.row.params_example" placement="top" trigger="hover" :width="360">
+                  <pre class="route-example-preview">{{ scope.row.params_example }}</pre>
+                  <template #reference>
+                    <el-tag size="small" type="info">{{ t('routes.viewExample') }}</el-tag>
+                  </template>
+                </el-popover>
+                <span v-else class="route-extra-none">{{ t('common.none') }}</span>
+              </div>
             </template>
           </el-table-column>
-          <el-table-column :label="t('routes.paramsExample')" min-width="160">
+          <el-table-column :label="t('routes.script')" min-width="220">
             <template #default="scope">
-              <el-popover v-if="scope.row.params_example" placement="top" trigger="hover" :width="360">
-                <pre class="route-example-preview">{{ scope.row.params_example }}</pre>
-                <template #reference>
-                  <el-tag size="small" type="info">{{ t('routes.viewExample') }}</el-tag>
-                </template>
-              </el-popover>
-              <span v-else>{{ t('common.none') }}</span>
+              <div class="route-script">{{ scope.row.script || '--' }}</div>
+              <div class="route-entry">{{ t('routes.entry') }}：{{ scope.row.entry || '--' }}</div>
+              <div class="route-methods">{{ t('routes.methods') }}：{{ (scope.row.methods||[]).join(',') || '--' }}</div>
             </template>
-          </el-table-column>
-          <el-table-column prop="script" :label="t('routes.script')" min-width="140"></el-table-column>
-          <el-table-column prop="entry" :label="t('routes.entry')" min-width="100"></el-table-column>
-          <el-table-column :label="t('routes.methods')" min-width="120">
-            <template #default="scope">{{ (scope.row.methods||[]).join(',') || '--' }}</template>
           </el-table-column>
           <el-table-column :label="t('routes.status')" width="100"><template #default="s">{{ s.row.active? t('routes.active'): t('routes.inactive') }}</template></el-table-column>
-          <el-table-column :label="t('scripts.ops')" width="260">
+          <el-table-column :label="t('scripts.ops')" width="240">
             <template #default="scope">
               <el-button size="small" @click="edit(scope.row)">{{ t('common.edit') }}</el-button>
               <el-button size="small" @click="toggle(scope.row)">{{ scope.row.active? t('routes.inactive'): t('routes.active') }}</el-button>

@@ -97,3 +97,41 @@ footer{ color:var(--muted); padding:16px 20px; border-top:1px solid var(--line);
   word-break:break-word;
 }
 
+.routes-table .route-basic{
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+.routes-table .route-name{
+  font-weight:600;
+}
+.routes-table .route-path{
+  font-size:12px;
+  color:var(--muted);
+  word-break:break-all;
+}
+.routes-table .route-desc{
+  white-space:normal;
+  word-break:break-word;
+}
+.routes-table .route-extra{
+  margin-top:6px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+  font-size:12px;
+  color:var(--muted);
+}
+.routes-table .route-extra-none{
+  color:var(--muted);
+}
+.routes-table .route-script{
+  font-weight:600;
+}
+.routes-table .route-entry,
+.routes-table .route-methods{
+  font-size:12px;
+  color:var(--muted);
+}
+

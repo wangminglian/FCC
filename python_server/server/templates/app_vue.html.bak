@@ -1,0 +1,722 @@
+﻿{% extends "layout.html" %}
+{% block content %}
+<div id="app"></div>
+<link rel="stylesheet" href="/static/vendor/element-plus/index.css">
+<script src="/static/vendor/vue/vue.global.prod.js"></script>
+<script src="/static/vendor/element-plus/index.full.min.js"></script>
+<script src="/static/vendor/element-plus/locale/zh-cn.min.js"></script>
+<!-- Monaco Editor loader -->
+<script src="/static/vendor/monaco-editor/min/vs/loader.js"></script>
+
+{% raw %}
+<script>
+(function(){
+  const { createApp, reactive, ref, onMounted, watch, computed } = Vue;
+
+  // Router mode: 'hash' (default) or 'history' via localStorage('pysv.router')
+  window.ROUTER_MODE = (localStorage.getItem('pysv.router')||'history').toLowerCase();
+  const ROUTER_MODE = window.ROUTER_MODE;
+
+  // i18n minimal
+  const messages = {
+    zh: {
+      common: { add:'\u65b0\u589e', edit:'\u7f16\u8f91', delete:'\u5220\u9664', save:'\u4fdd\u5b58', saveAndTest:'\u4fdd\u5b58\u5e76\u6d4b\u8bd5', back:'\u8fd4\u56de\u5217\u8868', ok:'\u786e\u5b9a', cancel:'\u53d6\u6d88', loading:'\u52a0\u8f7d\u4e2d...', none:'\u6682\u65e0\u6570\u636e' },
+      nav: { scripts:'\u811a\u672c', routes:'\u8def\u7531', invoke:'\u8c03\u7528\u6d4b\u8bd5', settings:'\u8bbe\u7f6e' },
+      scripts: { title:'\u811a\u672c\u5217\u8868', search:'\u6309\u811a\u672c\u540d\u6216\u63cf\u8ff0\u641c\u7d22', add:'\u65b0\u589e\u811a\u672c', name:'\u540d\u79f0', desc:'\u63cf\u8ff0', created:'\u521b\u5efa\u65f6\u95f4', updated:'\u66f4\u65b0\u65f6\u95f4', size:'\u5927\u5c0f', entry:'\u5165\u53e3', ops:'\u64cd\u4f5c', confirmDel:'\u5220\u9664\u811a\u672c ', saved:'\u5df2\u4fdd\u5b58', saveFailed:'\u4fdd\u5b58\u5931\u8d25', test:'\u4fdd\u5b58\u5e76\u6d4b\u8bd5', editTitle:'\u811a\u672c\u7f16\u8f91: ' },
+      routes: {
+        title:'\u8def\u7531\u5217\u8868',
+        tip:'\u52a8\u6001\u8def\u7531\uff0c\u5339\u914d /invoke/*',
+        add:'\u65b0\u589e\u8def\u7531',
+        nameLabel:'\u8def\u7531\u540d\u79f0',
+        descLabel:'\u8def\u7531\u63cf\u8ff0',
+        paramsExample:'\u4f20\u5165\u53c2\u6570\u6848\u4f8b',
+        paramsExamplePlaceholder:'\u4f8b\u5982 {"params": {"name": "\u6d4b\u8bd5"}}',
+        viewExample:'\u67e5\u770b\u6848\u4f8b',
+        path:'\u8def\u5f84',
+        methods:'\u8bf7\u6c42\u65b9\u6cd5',
+        script:'\u811a\u672c',
+        entry:'\u5165\u53e3',
+        status:'\u72b6\u6001',
+        active:'\u542f\u7528',
+        inactive:'\u505c\u7528',
+        toggleTo:'\u5207\u6362',
+        confirmDel:'\u5220\u9664\u8def\u7531?',
+        saved:'\u5df2\u4fdd\u5b58',
+        failed:'\u5931\u8d25',
+        scriptSearch:'\u6309\u540d\u79f0\u6216\u63cf\u8ff0\u641c\u7d22\u811a\u672c',
+        recentGroup:'\u6700\u8fd1\u4f7f\u7528',
+        allGroup:'\u5168\u90e8\u811a\u672c',
+        previewTitle:'\u811a\u672c\u8be6\u60c5',
+        previewDesc:'\u63cf\u8ff0',
+        previewEntry:'\u9ed8\u8ba4\u5165\u53e3',
+        previewUpdated:'\u66f4\u65b0\u65f6\u95f4',
+        previewSize:'\u811a\u672c\u5927\u5c0f'
+      },
+      invoke: { title:'\u8c03\u7528\u6d4b\u8bd5', pick:'\u9009\u62e9\u8def\u7531', custom:'\u81ea\u5b9a\u4e49 Path', req:'\u8bf7\u6c42\u4f53(JSON)', send:'\u53d1\u9001\u8bf7\u6c42', resp:'\u54cd\u5e94' },
+      settings: { local:'\u524d\u7aef\u8bbe\u7f6e\uff08\u672c\u5730\uff09', baseUrl:'BaseURL', apiKey:'API Key', saveLocal:'\u4fdd\u5b58\u6d4f\u89c8\u5668\u8bbe\u7f6e', note:'\u4ec5\u4fdd\u5b58\u5728\u6d4f\u89c8\u5668 localStorage\uff0c\u4e0d\u5f71\u54cd\u670d\u52a1\u7aef\u914d\u7f6e',
+                 wl:'\u811a\u672c\u8fd0\u884c\u767d\u540d\u5355 / \u4f9d\u8d56\u7ba1\u7406', module:'\u6a21\u5757\u540d\uff0c\u5982 requests', add:'\u6dfb\u52a0', installAll:'\u5b89\u88c5\u5168\u90e8\u7f3a\u5931', refresh:'\u5237\u65b0', pip:'PIP \u955c\u50cf', onlyBin:'\u4ec5\u5b89\u88c5\u4e8c\u8fdb\u5236\uff08\u907f\u514d\u672c\u5730\u7f16\u8bd1\uff09', preRel:'\u5141\u8bb8\u9884\u53d1\u5e03\u7248\u672c', installed:'\u5df2\u5b89\u88c5', version:'\u7248\u672c', ops:'\u64cd\u4f5c', install:'\u5b89\u88c5', remove:'\u79fb\u9664', savedIdx:'\u5df2\u4fdd\u5b58PIP\u955c\u50cf', busyAll:'\u6279\u91cf\u5b89\u88c5\u7f3a\u5931\u6a21\u5757...', routerMode:'\u524d\u7aef\u8def\u7531\u6a21\u5f0f', history:'History', hash:'Hash', lang:'\u8bed\u8a00', zh:'\u4e2d\u6587', en:'English' }
+    },
+    en: {
+      common: { add:'Add', edit:'Edit', delete:'Delete', save:'Save', saveAndTest:'Save & Test', back:'Back', ok:'OK', cancel:'Cancel', loading:'Loading...', none:'No data' },
+      nav: { scripts:'Scripts', routes:'Routes', invoke:'Invoke', settings:'Settings' },
+      scripts: { title:'Scripts', search:'Search by name or description', add:'New Script', name:'Name', desc:'Description', created:'Created', updated:'Updated', size:'Size', entry:'Entry', ops:'Actions', confirmDel:'Delete script ', saved:'Saved', saveFailed:'Save failed', test:'Save & Test', editTitle:'Edit Script: ' },
+      routes: {
+        title:'Routes',
+        tip:'Dynamic routes matching /invoke/*',
+        add:'New Route',
+        nameLabel:'Route Name',
+        descLabel:'Route Description',
+        paramsExample:'Params Example',
+        paramsExamplePlaceholder:'e.g. {"params": {"name": "demo"}}',
+        viewExample:'View Example',
+        path:'Path',
+        methods:'Methods',
+        script:'Script',
+        entry:'Entry',
+        status:'Status',
+        active:'Active',
+        inactive:'Inactive',
+        toggleTo:'Toggle',
+        confirmDel:'Delete route?',
+        saved:'Saved',
+        failed:'Failed',
+        scriptSearch:'Search by name or description',
+        recentGroup:'Recently used',
+        allGroup:'All scripts',
+        previewTitle:'Script details',
+        previewDesc:'Description',
+        previewEntry:'Default entry',
+        previewUpdated:'Updated at',
+        previewSize:'Script size'
+      },
+      invoke: { title:'Invoke Test', pick:'Select Route', custom:'Custom Path', req:'Request JSON', send:'Send', resp:'Response' },
+      settings: { local:'Frontend Settings (Local)', baseUrl:'BaseURL', apiKey:'API Key', saveLocal:'Save Browser Settings', note:'Saved in localStorage only',
+                 wl:'Whitelist / Dependencies', module:'Module name, e.g. requests', add:'Add', installAll:'Install Missing', refresh:'Refresh', pip:'PIP Index', onlyBin:'Only Binary (avoid building)', preRel:'Allow Pre-release', installed:'Installed', version:'Version', ops:'Actions', install:'Install', remove:'Remove', savedIdx:'Saved PIP Index', busyAll:'Installing missing modules...', routerMode:'Router Mode', history:'History', hash:'Hash', lang:'Language', zh:'\u4e2d\u6587', en:'English' }
+    }
+  };
+  const lang = ref(localStorage.getItem('pysv.lang')||'zh');
+  function t(path){
+    const segs = path.split('.'); let cur = messages[lang.value] || messages.zh; for(const s of segs){ cur = (cur||{})[s]; if(cur==null) return path; }
+    return cur;
+  }
+
+  // Element Plus globals
+  const Msg = (opts)=>ElementPlus.ElMessage(opts);
+  const Alert = (msg, type='info')=>Msg({ message: msg, type });
+  const Confirm = (message, title='Confirm')=>ElementPlus.ElMessageBox.confirm(message, title, { type:'warning' });
+
+  // Router helpers
+  function buildPath(view, params){
+    if(ROUTER_MODE==='hash'){
+      if(view==='scripts') return '#/scripts';
+      if(view==='script-edit') return (params && params.isNew) ? '#/scripts/new' : ('#/scripts/' + encodeURIComponent(params.name));
+      if(view==='routes') return '#/routes';
+      if(view==='route-edit') return (params && params.isNew) ? '#/routes/new' : ('#/routes/' + params.rid);
+      if(view==='invoke') return '#/invoke';
+      if(view==='settings') return '#/settings';
+      return '#/scripts';
+    } else {
+      if(view==='scripts') return '/ui/scripts';
+      if(view==='script-edit') return (params && params.isNew) ? '/ui/scripts/new' : ('/ui/scripts/' + encodeURIComponent(params.name));
+      if(view==='routes') return '/ui/routes';
+      if(view==='route-edit') return (params && params.isNew) ? '/ui/routes/new' : ('/ui/routes/' + params.rid);
+      if(view==='invoke') return '/ui/invoke';
+      if(view==='settings') return '/ui/settings';
+      return '/ui/scripts';
+    }
+  }
+  function parseHistoryRoute(){
+    const p = location.pathname;
+    if(p.startsWith('/ui/scripts')){
+      const rest = p.slice('/ui/scripts'.length);
+      if(rest==='/' || rest==='') return {view:'scripts'};
+      if(rest.startsWith('/new')) return {view:'script-edit', params:{isNew:true}};
+      if(rest.startsWith('/')) return {view:'script-edit', params:{name: decodeURIComponent(rest.slice(1))}};
+      return {view:'scripts'};
+    }
+    if(p.startsWith('/ui/routes')){
+      const rest = p.slice('/ui/routes'.length);
+      if(rest==='/' || rest==='') return {view:'routes'};
+      if(rest.startsWith('/new')) return {view:'route-edit', params:{isNew:true}};
+      if(rest.startsWith('/')) return {view:'route-edit', params:{rid: rest.slice(1)}};
+      return {view:'routes'};
+    }
+    if(p.startsWith('/ui/invoke')) return {view:'invoke'};
+    if(p.startsWith('/ui/settings')) return {view:'settings'};
+    return {view:'scripts'};
+  }
+  function parseHashRoute(){
+    const h = (location.hash || '').replace(/^#/, '');
+    const seg = h.split('?')[0] || '';
+    if(!seg || seg==='/') return null;
+    if(seg==='/scripts') return {view:'scripts'};
+    if(seg==='/scripts/new') return {view:'script-edit', params:{isNew:true}};
+    if(seg.startsWith('/scripts/')) return {view:'script-edit', params:{name: decodeURIComponent(seg.slice('/scripts/'.length))}};
+    if(seg==='/routes') return {view:'routes'};
+    if(seg==='/routes/new') return {view:'route-edit', params:{isNew:true}};
+    if(seg.startsWith('/routes/')) return {view:'route-edit', params:{rid: seg.slice('/routes/'.length)}};
+    if(seg==='/invoke') return {view:'invoke'};
+    if(seg==='/settings') return {view:'settings'};
+    return null;
+  }
+  function parseRoute(){
+    if(ROUTER_MODE==='hash'){
+      const byHash = parseHashRoute();
+      if(byHash) return byHash;
+    }
+    return parseHistoryRoute();
+  }
+  function navTo(view, params){
+    const path = buildPath(view, params);
+    if(ROUTER_MODE==='hash'){
+      if(location.hash !== path){
+        location.hash = path;
+      } else {
+        state.route = parseRoute();
+      }
+    } else {
+      if(location.pathname !== path){
+        history.pushState(null, '', path);
+      }
+      state.route = parseRoute();
+      return;
+    }
+    state.route = parseRoute();
+  }
+
+  // Monaco load helper
+  function ensureMonaco(){
+    return new Promise((resolve)=>{
+      if(window.monaco) return resolve(window.monaco);
+      window.require.config({ paths: { 'vs': 'https://cdn.jsdelivr.net/npm/monaco-editor@0.44.0/min/vs' } });
+      window.require(['vs/editor/editor.main'], function(){ resolve(window.monaco); });
+    });
+  }
+
+  // Components using Element Plus
+  const ScriptsView = {
+    name:'ScriptsView',
+    setup(){
+      const q = ref('');
+      const loading = ref(false);
+      const items = ref([]);
+      const err = ref('');
+      async function load(){
+        loading.value = true; err.value='';
+        const r = await apiFetch('/api/scripts' + (q.value? ('?q='+encodeURIComponent(q.value)) : ''));
+        loading.value = false;
+        if(r.status===200 && r.json){ items.value = r.json.data||[]; }
+        else { err.value = r.text||('HTTP '+r.status); }
+      }
+      async function del(name){
+        try{ await Confirm(t('scripts.confirmDel')+name+' ?'); }catch(_){ return; }
+        const r = await apiFetch('/api/scripts/'+encodeURIComponent(name), {method:'DELETE'});
+        if(r.status===200) { Alert('OK','success'); load(); } else { Alert(r.json?.message||r.text,'error'); }
+      }
+      function add(){ navTo('script-edit', {isNew:true}); }
+      function edit(name){ navTo('script-edit', {name}); }
+      onMounted(load); watch(q, ()=>{ load(); });
+      return { t, q, loading, items, err, add, edit, del };
+    },
+    template: `
+      <div class="card"><div class="card-body">
+        <div class="toolbar">
+          <el-input v-model.trim="q" :placeholder="t('scripts.search')" style="max-width:520px;"></el-input>
+          <el-tag type="info">{{ t('common.loading') }} -> {{ t('nav.scripts') }}</el-tag>
+          <el-button type="primary" @click="add">{{ t('scripts.add') }}</el-button>
+        </div>
+        <el-table :data="items" stripe size="small" style="width:100%;">
+          <el-table-column prop="name" :label="t('scripts.name')"></el-table-column>
+          <el-table-column prop="description" :label="t('scripts.desc')"></el-table-column>
+          <el-table-column prop="created_at_fmt" :label="t('scripts.created')"></el-table-column>
+          <el-table-column prop="updated_at_fmt" :label="t('scripts.updated')"></el-table-column>
+          <el-table-column prop="size" :label="t('scripts.size')" width="90"></el-table-column>
+          <el-table-column prop="entry" :label="t('scripts.entry')" width="120"></el-table-column>
+          <el-table-column :label="t('scripts.ops')" width="200">
+            <template #default="scope">
+              <el-button size="small" @click="edit(scope.row.name)">{{ t('common.edit') }}</el-button>
+              <el-button size="small" type="danger" @click="del(scope.row.name)">{{ t('common.delete') }}</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-empty v-if="!loading && !err && items.length===0" :description="t('common.none')" />
+        <el-alert v-if="err" :title="err" type="error" show-icon style="margin-top:8px;"/>
+      </div></div>
+    `
+  };
+
+  const ScriptEditView = {
+    name:'ScriptEditView',
+    props:['routeParams'],
+    setup(props){
+      const isNew = ref(!!(props.routeParams && props.routeParams.isNew));
+      const name = ref(props.routeParams?.name || (new Date()).toISOString().replace(/[:T]/g,'').slice(0, 15)+'.py');
+      const description = ref('');
+      const content = ref('');
+      const params = ref('{ "name": "world" }');
+      const result = ref('');
+      const editorRef = ref(null); let editor = null;
+      const jsonRef = ref(null); let jsonEditor = null;
+      async function init(){
+        if(!isNew.value && name.value){
+          const r = await apiFetch('/api/scripts/'+encodeURIComponent(name.value));
+          if(r.status===200){ description.value = r.json.data?.description||''; content.value = r.json.data?.content||''; }
+        }
+        const monaco = await ensureMonaco();
+        editor = monaco.editor.create(editorRef.value, { value: content.value||'', language: 'python', theme:'vs', automaticLayout:true, minimap:{enabled:false} });
+        editor.onDidChangeModelContent(()=>{ content.value = editor.getValue(); });
+        jsonEditor = monaco.editor.create(jsonRef.value, { value: params.value||'', language: 'json', theme:'vs', automaticLayout:true, minimap:{enabled:false} });
+        jsonEditor.onDidChangeModelContent(()=>{ params.value = jsonEditor.getValue(); });
+        watch(content, (v)=>{ if(editor && editor.getValue()!==v) editor.setValue(v||''); });
+        watch(params, (v)=>{ if(jsonEditor && jsonEditor.getValue()!==v) jsonEditor.setValue(v||''); });
+      }
+      async function save(andTest){
+        const nm = isNew.value ? (prompt('输入脚本名', name.value)||name.value) : name.value;
+        let r;
+        if(isNew.value){ r = await apiFetch('/api/scripts', {method:'POST', body: JSON.stringify({name: nm, description: description.value, content: content.value, entry:'main'})}); }
+        else { r = await apiFetch('/api/scripts/'+encodeURIComponent(nm), {method:'PUT', body: JSON.stringify({description: description.value, content: content.value})}); }
+        if(r.status===200){ isNew.value = false; name.value = nm; andTest? await testRun() : Alert(t('scripts.saved'), 'success'); }
+        else { Alert(t('scripts.saveFailed')+': '+(r.json?.message||r.text), 'error'); }
+      }
+      async function testRun(){
+        if(isNew.value){ Alert('请先保存脚本再测试','warning'); return; }
+        let body; try{ body = JSON.parse(params.value||'{}'); }catch(e){ return Alert('JSON 解析失败: '+e, 'error'); }
+        const r = await apiFetch('/api/scripts/'+encodeURIComponent(name.value)+':test', {method:'POST', body: JSON.stringify({params: body})});
+        result.value = JSON.stringify(r.json||r.text, null, 2);
+      }
+      function back(){ navTo('scripts'); }
+      onMounted(init);
+      return { t, isNew, name, description, content, params, result, save, testRun, back, editorRef, jsonRef };
+    },
+    template: `
+      <div class="row">
+        <div class="col card"><div class="card-body">
+          <h3 style="margin:0 0 6px;">{{ t('scripts.editTitle') }}{{ name }}</h3>
+          <label>{{ t('scripts.desc') }}</label>
+          <el-input v-model="description" />
+          <label style="margin-top:8px;">脚本内容</label>
+          <div ref="editorRef" style="height:360px; border:1px solid #e5e7eb; border-radius:8px;"></div>
+          <div style="margin-top:10px; display:flex; gap:10px;">
+            <el-button type="primary" @click="save(false)">{{ t('common.save') }}</el-button>
+            <el-button @click="save(true)">{{ t('common.saveAndTest') }}</el-button>
+            <el-button @click="back">{{ t('common.back') }}</el-button>
+          </div>
+        </div></div>
+        <div class="col card"><div class="card-body">
+          <label>参数(JSON)</label>
+          <div ref="jsonRef" style="height:160px; border:1px solid #e5e7eb; border-radius:8px;"></div>
+          <label>输出/日志</label>
+          <pre style="min-height:160px;">{{ result }}</pre>
+        </div></div>
+      </div>
+    `
+  };
+
+  const RoutesView = {
+    name:'RoutesView',
+    setup(){
+      const routes = ref([]);
+      const err = ref('');
+      async function load(){ const r = await apiFetch('/api/routes'); if(r.status===200) routes.value = r.json.data||[]; else err.value = r.text||('HTTP '+r.status); }
+      async function toggle(it){ const r = await apiFetch('/api/routes/'+it.id+':toggle', {method:'POST', body: JSON.stringify({active: !it.active})}); if(r.status===200) load(); else Alert('切换失败: '+(r.json?.message||r.text), 'error'); }
+      async function delRoute(it){ try{ await Confirm(t('routes.confirmDel')); }catch(_){ return; } const r = await apiFetch('/api/routes/'+it.id, {method:'DELETE'}); if(r.status===200) load(); else Alert('删除失败: '+(r.json?.message||r.text),'error'); }
+      function add(){ navTo('route-edit', {isNew:true}); }
+      function edit(it){ navTo('route-edit', {rid: it.id}); }
+      onMounted(load);
+      return { t, routes, err, add, edit, toggle, delRoute };
+    },
+    template:`
+      <div class="card"><div class="card-body">
+        <div class="toolbar">
+          <el-tag type="info">{{ t('routes.tip') }}</el-tag>
+          <el-button type="primary" @click="add">{{ t('routes.add') }}</el-button>
+        </div>
+        <el-table :data="routes" stripe size="small" style="width:100%;">
+          <el-table-column :label="t('routes.nameLabel')" min-width="150">
+            <template #default="scope">
+              <span>{{ scope.row.name || '--' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="path" :label="t('routes.path')" min-width="180"></el-table-column>
+          <el-table-column :label="t('routes.descLabel')" min-width="180" show-overflow-tooltip>
+            <template #default="scope">
+              <span>{{ scope.row.description || t('common.none') }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('routes.paramsExample')" min-width="160">
+            <template #default="scope">
+              <el-popover v-if="scope.row.params_example" placement="top" trigger="hover" :width="360">
+                <pre class="route-example-preview">{{ scope.row.params_example }}</pre>
+                <template #reference>
+                  <el-tag size="small" type="info">{{ t('routes.viewExample') }}</el-tag>
+                </template>
+              </el-popover>
+              <span v-else>{{ t('common.none') }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="script" :label="t('routes.script')" min-width="140"></el-table-column>
+          <el-table-column prop="entry" :label="t('routes.entry')" min-width="100"></el-table-column>
+          <el-table-column :label="t('routes.methods')" min-width="120">
+            <template #default="scope">{{ (scope.row.methods||[]).join(',') || '--' }}</template>
+          </el-table-column>
+          <el-table-column :label="t('routes.status')" width="100"><template #default="s">{{ s.row.active? t('routes.active'): t('routes.inactive') }}</template></el-table-column>
+          <el-table-column :label="t('scripts.ops')" width="260">
+            <template #default="scope">
+              <el-button size="small" @click="edit(scope.row)">{{ t('common.edit') }}</el-button>
+              <el-button size="small" @click="toggle(scope.row)">{{ scope.row.active? t('routes.inactive'): t('routes.active') }}</el-button>
+              <el-button size="small" type="danger" @click="delRoute(scope.row)">{{ t('common.delete') }}</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-empty v-if="!err && routes.length===0" :description="t('common.none')" />
+        <el-alert v-if="err" :title="err" type="error" show-icon style="margin-top:8px;"/>
+      </div></div>
+    `
+  };
+
+  const RouteEditView = {
+    name:'RouteEditView', props:['routeParams'],
+    setup(props){
+      const rid = ref(props.routeParams?.rid||null);
+      const isNew = ref(!!(props.routeParams?.isNew));
+      const DEFAULT_PARAMS_EXAMPLE = '{\n  "params": {\n    "name": "demo"\n  }\n}';
+      const routeName = ref('');
+      const routeDesc = ref('');
+      const paramsExample = ref(DEFAULT_PARAMS_EXAMPLE);
+      const path = ref('/invoke/hello');
+      const methods = ref(['POST']);
+      const script = ref('');
+      const allScripts = ref([]);
+      const scriptKeyword = ref('');
+      const entry = ref('main');
+      const active = ref(true);
+      const RECENT_SCRIPT_KEY = 'route_recent_scripts';
+      const recentScriptNames = ref(loadRecentScripts());
+      function loadRecentScripts(){
+        try{
+          const raw = localStorage.getItem(RECENT_SCRIPT_KEY);
+          if(!raw){ return []; }
+          const arr = JSON.parse(raw);
+          if(Array.isArray(arr)){ return arr.filter(it=>typeof it==='string'); }
+        }catch(_){
+          // 忽略本地存储异常
+        }
+        return [];
+      }
+      function persistRecent(){
+        try{
+          localStorage.setItem(RECENT_SCRIPT_KEY, JSON.stringify(recentScriptNames.value));
+        }catch(_){
+          // 忽略持久化异常
+        }
+      }
+      function markRecent(name){
+        if(!name){ return; }
+        const next = recentScriptNames.value.filter(it=>it!==name);
+        next.unshift(name);
+        if(next.length>5){ next.length = 5; }
+        recentScriptNames.value = next;
+        persistRecent();
+      }
+      const filteredScripts = computed(()=>{
+        const keyword = scriptKeyword.value.trim().toLowerCase();
+        const source = allScripts.value.slice();
+        if(!keyword){ return source; }
+        return source.filter(it=>{
+          const nm = (it.name||'').toLowerCase();
+          const desc = (it.description||'').toLowerCase();
+          return nm.includes(keyword) || desc.includes(keyword);
+        });
+      });
+      const groupedScripts = computed(()=>{
+        if(!filteredScripts.value.length){ return []; }
+        const map = new Map(filteredScripts.value.map(it=>[it.name,it]));
+        const used = new Set();
+        const recents = [];
+        for(const name of recentScriptNames.value){
+          const item = map.get(name);
+          if(item){
+            recents.push(item);
+            used.add(item.name);
+          }
+        }
+        const rest = [];
+        for(const item of filteredScripts.value){
+          if(!used.has(item.name)){ rest.push(item); }
+        }
+        const groups = [];
+        if(recents.length){ groups.push({ type:'recent', options: recents }); }
+        if(rest.length){ groups.push({ type:'all', options: rest }); }
+        return groups;
+      });
+      const currentScript = computed(()=> allScripts.value.find(it=>it.name===script.value) || null);
+      function formatSize(size){
+        if(size===null || size===undefined){ return '--'; }
+        if(size>=1024*1024){ return (size/1024/1024).toFixed(1)+' MB'; }
+        if(size>=1024){ return (size/1024).toFixed(1)+' KB'; }
+        return size+' B';
+      }
+      async function init(){
+        const rs = await apiFetch('/api/scripts');
+        if(rs.status===200){
+          const data = Array.isArray(rs.json?.data) ? rs.json.data : [];
+          allScripts.value = data.map(it=>Object.assign({}, it, { description: it.description || '' }));
+          const names = new Set(allScripts.value.map(it=>it.name));
+          recentScriptNames.value = recentScriptNames.value.filter(name=>names.has(name));
+          persistRecent();
+        }
+        if(rid.value){ const r = await apiFetch('/api/routes'); if(r.status===200){ const it = (r.json.data||[]).find(x=>x.id===rid.value); if(it){ routeName.value=it.name||''; routeDesc.value=it.description||''; paramsExample.value=it.params_example||DEFAULT_PARAMS_EXAMPLE; path.value=it.path; methods.value=it.methods||['POST']; script.value=it.script; entry.value=it.entry||'main'; active.value=!!it.active; } } }
+        else if(!script.value && allScripts.value.length){ script.value = allScripts.value[0].name; }
+      }
+      async function save(){
+        const ms = Array.from(new Set((methods.value||[]).map(m=>String(m).toUpperCase()).filter(Boolean)));
+        if(ms.length===0){ ms.push('POST'); }
+        const body = {
+          name: routeName.value.trim(),
+          description: routeDesc.value.trim(),
+          params_example: paramsExample.value,
+          path: path.value.trim(),
+          methods: ms,
+          script: script.value.trim(),
+          entry: entry.value.trim(),
+          active: active.value
+        };
+        let r; if(rid.value){ r = await apiFetch('/api/routes/'+rid.value, {method:'PUT', body: JSON.stringify(body)}); } else { r = await apiFetch('/api/routes', {method:'POST', body: JSON.stringify(body)}); }
+        if(r.status===200){ Alert(t('routes.saved'),'success'); navTo('routes'); } else { Alert(t('routes.failed')+': '+(r.json?.message||r.text),'error'); }
+      }
+      function back(){ navTo('routes'); }
+      onMounted(init);
+      watch(script, (val)=>{ if(val){ markRecent(val); } });
+      function toggleMethod(m){ const i = methods.value.indexOf(m); if(i>=0) methods.value.splice(i,1); else methods.value.push(m); }
+      return { t, rid, isNew, routeName, routeDesc, paramsExample, path, methods, script, scriptKeyword, groupedScripts, currentScript, formatSize, entry, active, toggleMethod, save, back };
+    },
+    template:`
+      <div class="card"><div class="card-body" style="max-width:720px;">
+        <label>{{ t('routes.nameLabel') }}</label>
+        <el-input v-model="routeName" :placeholder="t('routes.nameLabel')" />
+        <label>{{ t('routes.descLabel') }}</label>
+        <el-input type="textarea" :autosize="{ minRows: 2 }" v-model="routeDesc" />
+        <label>{{ t('routes.path') }}</label>
+        <el-input v-model="path" placeholder="/invoke/hello" />
+        <label>{{ t('routes.methods') }}</label>
+        <el-checkbox :checked="methods.includes('GET')" @change="toggleMethod('GET')">GET</el-checkbox>
+        <el-checkbox :checked="methods.includes('POST')" @change="toggleMethod('POST')">POST</el-checkbox>
+        <el-checkbox :checked="methods.includes('PUT')" @change="toggleMethod('PUT')">PUT</el-checkbox>
+        <el-checkbox :checked="methods.includes('DELETE')" @change="toggleMethod('DELETE')">DELETE</el-checkbox>
+        <label>{{ t('routes.script') }}</label>
+        <el-input v-model="scriptKeyword" :placeholder="t('routes.scriptSearch')" clearable style="margin-bottom:8px;" />
+        <el-select v-model="script" filterable style="width:100%;" :placeholder="t('routes.scriptSearch')" popper-class="route-script-select-dropdown">
+          <template v-if="groupedScripts.length">
+            <el-option-group v-for="group in groupedScripts" :key="group.type" :label="group.type==='recent'?t('routes.recentGroup'):t('routes.allGroup')">
+              <el-option v-for="item in group.options" :key="item.name" :value="item.name" :label="item.name">
+                <div style="display:flex; flex-direction:column; line-height:1.4;">
+                  <div style="display:flex; justify-content:space-between; font-weight:600; font-size:13px;">
+                    <span>{{ item.name }}</span>
+                    <span style="font-size:12px; color:#909399;">{{ item.updated_at_fmt || '--' }}</span>
+                  </div>
+                  <div style="font-size:12px; color:#606266; white-space:normal;">{{ item.description || t('common.none') }}</div>
+                </div>
+              </el-option>
+            </el-option-group>
+          </template>
+          <el-option v-else disabled :value="''" :label="t('common.none')" />
+        </el-select>
+        <div v-if="currentScript" style="margin-top:12px; padding:12px; border:1px solid #e5e7eb; border-radius:4px; background:#fafafa;">
+          <div style="font-weight:600; margin-bottom:8px;">{{ t('routes.previewTitle') }}</div>
+          <div style="font-size:13px; color:#303133; margin-bottom:4px;"><strong>{{ t('routes.previewDesc') }}:</strong> {{ currentScript.description || t('common.none') }}</div>
+          <div style="font-size:13px; color:#303133; margin-bottom:4px;"><strong>{{ t('routes.previewEntry') }}:</strong> {{ currentScript.entry || 'main' }}</div>
+          <div style="font-size:13px; color:#303133; margin-bottom:4px;"><strong>{{ t('routes.previewUpdated') }}:</strong> {{ currentScript.updated_at_fmt || '--' }}</div>
+          <div style="font-size:13px; color:#303133;"><strong>{{ t('routes.previewSize') }}:</strong> {{ formatSize(currentScript.size) }}</div>
+        </div>
+        <label>{{ t('routes.paramsExample') }}</label>
+        <el-input type="textarea" :autosize="{ minRows: 4 }" v-model="paramsExample" :placeholder="t('routes.paramsExamplePlaceholder')" />
+        <label>{{ t('routes.entry') }}</label>
+        <el-input v-model="entry" />
+        <label>{{ t('routes.status') }}</label>
+        <el-select v-model="active" style="width:100%;">
+          <el-option :value="true" :label="t('routes.active')" />
+          <el-option :value="false" :label="t('routes.inactive')" />
+        </el-select>
+        <div style="margin-top:8px;">
+          <el-button type="primary" @click="save">{{ t('common.save') }}</el-button>
+          <el-button @click="back">{{ t('common.back') }}</el-button>
+        </div>
+      </div></div>
+    `
+  };
+
+  const InvokeView = {
+    name:'InvokeView',
+    setup(){
+      const routes = ref([]);
+      const path = ref('');
+      const defaultBody = '{ "params": { "name": "world" } }';
+      const body = ref(defaultBody);
+      const resp = ref('');
+      async function load(){ const r = await apiFetch('/api/routes'); if(r.status===200) routes.value = r.json.data||[]; }
+      async function send(){ const p = path.value || ''; let payload; try { payload = JSON.parse(body.value); } catch(e){ return Alert('JSON 解析错误: '+e, 'error'); } const r = await apiFetch(p, {method:'POST', body: JSON.stringify(payload)}); resp.value = JSON.stringify(r.json||r.text, null, 2); }
+      const routeLabel = (route)=>{
+        if(!route){ return ''; }
+        const title = (route.name||'').trim();
+        const base = title ? (title+' · '+route.path) : route.path;
+        const methods = (route.methods||[]).join(',');
+        return methods ? (base + ' (' + methods + ')') : base;
+      };
+      watch(path, (val)=>{
+        const target = routes.value.find(r=>r.path===val);
+        if(target && target.params_example){
+          body.value = target.params_example;
+        } else if(!val){
+          body.value = defaultBody;
+        }
+      });
+      onMounted(load);
+      return { t, routes, path, body, resp, send, routeLabel };
+    },
+    template:`
+      <div class="row">
+        <div class="col card"><div class="card-body">
+          <label>{{ t('invoke.pick') }}</label>
+          <el-select v-model="path" filterable style="width:100%;">
+            <el-option :value="''" label="--" />
+            <el-option v-for="r in routes" :key="r.id" :value="r.path" :label="routeLabel(r)" />
+          </el-select>
+          <label>{{ t('invoke.custom') }}</label>
+          <el-input v-model="path" placeholder="/invoke/hello" />
+          <label>{{ t('invoke.req') }}</label>
+          <el-input type="textarea" :autosize="{ minRows: 6 }" v-model="body" />
+          <div style="margin-top:8px;"><el-button type="primary" @click="send">{{ t('invoke.send') }}</el-button></div>
+        </div></div>
+        <div class="col card"><div class="card-body">
+          <label>{{ t('invoke.resp') }}</label>
+          <pre>{{ resp }}</pre>
+        </div></div>
+      </div>
+    `
+  };
+
+  const SettingsView = {
+    name:'SettingsView',
+    setup(){
+      const baseUrl = ref('');
+      const apiKey = ref('');
+      const pipIndex = ref('');
+      const onlyBin = ref(true);
+      const preRel = ref(false);
+      const mods = ref([]);
+      const busy = ref('');
+      const routerMode = ref((localStorage.getItem('pysv.router')||'hash'));
+      const curLang = lang;
+      function setLocalInputs(){ baseUrl.value = localStorage.getItem('pysv.baseUrl')||''; apiKey.value = localStorage.getItem('pysv.apiKey')||''; pipIndex.value=localStorage.getItem('pysv.pipIndex')||''; }
+      function saveLocal(){ localStorage.setItem('pysv.baseUrl', baseUrl.value.trim()); localStorage.setItem('pysv.apiKey', apiKey.value.trim()); Alert(t('settings.saveLocal'),'success'); }
+      function savePipIndex(){ localStorage.setItem('pysv.pipIndex', pipIndex.value.trim()); Alert(t('settings.savedIdx'),'success'); }
+      async function loadMods(){ const r = await apiFetch('/api/whitelist'); if(r.status===200) mods.value = r.json.data||[]; }
+      async function addMod(name){ if(!name) return; const r = await apiFetch('/api/whitelist', {method:'POST', body: JSON.stringify({name})}); if(r.status===200){ await loadMods(); } else { Alert('添加失败: '+(r.json?.message||r.text),'error'); } }
+      async function delMod(name){ try{ await Confirm('移除 '+name+' ?'); }catch(_){ return; } const r = await apiFetch('/api/whitelist/'+encodeURIComponent(name), {method:'DELETE'}); if(r.status===200){ await loadMods(); } else { Alert('移除失败: '+(r.json?.message||r.text),'error'); } }
+      async function installOne(name){ busy.value = '安装 '+name+' ...'; const body = { spec: name, pre: preRel.value, only_binary: onlyBin.value, upgrade: true, index_url: pipIndex.value.trim() }; const r = await apiFetch('/api/whitelist/'+encodeURIComponent(name)+':install', {method:'POST', body: JSON.stringify(body)}); busy.value = ''; if(r.status===200){ await loadMods(); Alert('安装成功','success'); } else { Alert('安装失败: '+(r.json?.message||r.text),'error'); } }
+      async function installMissing(){ busy.value=t('settings.busyAll'); const body = { pre: preRel.value, only_binary: onlyBin.value, upgrade: true, index_url: pipIndex.value.trim() }; const r = await apiFetch('/api/whitelist:install_missing', {method:'POST', body: JSON.stringify(body)}); busy.value=''; if(r.status===200){ await loadMods(); Alert('已完成','success'); } else { Alert('失败: '+(r.json?.message||r.text),'error'); } }
+      function saveRouterMode(){ localStorage.setItem('pysv.router', routerMode.value); Alert('已切换路由模式为 '+routerMode.value+', 刷新后生效','success'); }
+      function saveLang(){ localStorage.setItem('pysv.lang', curLang.value); Alert('语言已切换: '+curLang.value+'，刷新后生效','success'); }
+      onMounted(()=>{ setLocalInputs(); loadMods(); });
+      const newModName = ref('');
+      return { t, baseUrl, apiKey, pipIndex, onlyBin, preRel, mods, busy, saveLocal, savePipIndex, loadMods, addMod, delMod, installOne, installMissing, newModName, routerMode, curLang, saveRouterMode, saveLang };
+    },
+    template:`
+      <div style="max-width:960px;">
+        <el-alert v-show="busy" :title="busy" type="info" show-icon style="margin:8px 0;"/>
+        <fieldset style="border:1px solid #e5e7eb; padding:12px;">
+          <legend>{{ t('settings.local') }}</legend>
+          <label>{{ t('settings.baseUrl') }}</label>
+          <el-input v-model="baseUrl" placeholder="http://localhost:8080" />
+          <label>{{ t('settings.apiKey') }}</label>
+          <el-input v-model="apiKey" />
+          <div style="margin-top:8px;"><el-button @click="saveLocal">{{ t('settings.saveLocal') }}</el-button></div>
+          <p class="note">{{ t('settings.note') }}</p>
+        </fieldset>
+        <fieldset style="border:1px solid #e5e7eb; padding:12px; margin-top:12px;">
+          <legend>{{ t('settings.wl') }}</legend>
+          <div style="margin-bottom:8px; display:flex; gap:8px; align-items:center;">
+            <el-input style="max-width:300px;" v-model="newModName" :placeholder="t('settings.module')" />
+            <el-button @click="addMod(newModName); newModName=''">{{ t('settings.add') }}</el-button>
+            <el-button @click="installMissing">{{ t('settings.installAll') }}</el-button>
+            <el-button @click="loadMods">{{ t('settings.refresh') }}</el-button>
+          </div>
+          <div style="margin-bottom:8px;">
+            <label>{{ t('settings.pip') }}</label>
+            <el-input v-model="pipIndex" placeholder="https://pypi.tuna.tsinghua.edu.cn/simple" style="width:60%"/>
+            <el-button @click="savePipIndex">{{ t('settings.saveLocal') }}</el-button>
+            <label style="margin-left:16px;"><input type="checkbox" v-model="onlyBin"> {{ t('settings.onlyBin') }}</label>
+            <label style="margin-left:16px;"><input type="checkbox" v-model="preRel"> {{ t('settings.preRel') }}</label>
+          </div>
+          <el-table :data="mods" size="small" style="width:100%;">
+            <el-table-column prop="name" label="模块名"></el-table-column>
+            <el-table-column :label="t('settings.installed')"><template #default="s">{{ s.row.installed? '是' : '否' }}</template></el-table-column>
+            <el-table-column prop="version" :label="t('settings.version')"></el-table-column>
+            <el-table-column :label="t('settings.ops')" width="220">
+              <template #default="s">
+                <el-button size="small" @click="installOne(s.row.name)">{{ t('settings.install') }}</el-button>
+                <el-button size="small" type="danger" @click="delMod(s.row.name)">{{ t('settings.remove') }}</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </fieldset>
+        <fieldset style="border:1px solid #e5e7eb; padding:12px; margin-top:12px;">
+          <legend>前端高级</legend>
+          <div style="display:flex; gap:16px; align-items:center;">
+            <span>{{ t('settings.routerMode') }}:</span>
+            <el-radio-group v-model="routerMode">
+              <el-radio-button label="hash">{{ t('settings.hash') }}</el-radio-button>
+              <el-radio-button label="history">{{ t('settings.history') }}</el-radio-button>
+            </el-radio-group>
+            <el-button @click="saveRouterMode">{{ t('common.save') }}</el-button>
+            <span style="margin-left:24px;">{{ t('settings.lang') }}:</span>
+            <el-select v-model="curLang" style="width:140px;">
+              <el-option value="zh" :label="t('settings.zh')" />
+              <el-option value="en" :label="t('settings.en')" />
+            </el-select>
+            <el-button @click="saveLang">{{ t('common.save') }}</el-button>
+          </div>
+        </fieldset>
+      </div>
+    `
+  };
+
+  const state = reactive({ route: parseRoute() });
+
+  const App = {
+    setup(){
+      // 使用统一监听确保不同路由模式下视图都能刷新
+      function onNav(){ state.route = parseRoute(); }
+      if(ROUTER_MODE==='hash') window.addEventListener('hashchange', onNav); else window.addEventListener('popstate', onNav);
+      onNav();
+      const currentComponent = computed(()=>{
+        const view = state.route?.view;
+        if(view==='scripts') return 'ScriptsView';
+        if(view==='script-edit') return 'ScriptEditView';
+        if(view==='routes') return 'RoutesView';
+        if(view==='route-edit') return 'RouteEditView';
+        if(view==='invoke') return 'InvokeView';
+        return 'SettingsView';
+      });
+      const routeParams = computed(()=>state.route?.params||{});
+      return { t, currentComponent, routeParams };
+    },
+    components: { ScriptsView, ScriptEditView, RoutesView, RouteEditView, InvokeView, SettingsView },
+    template:`
+      <component :is="currentComponent" :route-params="routeParams"></component>
+    `
+  };
+  const app = createApp(App);
+  if(window.ElementPlus){ app.use(ElementPlus, { locale: window.ElementPlusLocaleZhCn||undefined }); } else { console.warn("ElementPlus not loaded; running without UI lib"); }
+  app.config.globalProperties.t = t;
+  window._navTo = navTo;
+  app.mount('#app');
+})();
+</script>
+{% endraw %}
+{% endblock %}
+
+
+
+
+
