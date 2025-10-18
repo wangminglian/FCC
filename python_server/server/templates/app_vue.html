@@ -225,13 +225,29 @@
           <el-tag type="info">{{ t('common.loading') }} -> {{ t('nav.scripts') }}</el-tag>
           <el-button type="primary" @click="add">{{ t('scripts.add') }}</el-button>
         </div>
-        <el-table :data="items" stripe size="small" style="width:100%;">
-          <el-table-column prop="name" :label="t('scripts.name')"></el-table-column>
-          <el-table-column prop="description" :label="t('scripts.desc')"></el-table-column>
-          <el-table-column prop="created_at_fmt" :label="t('scripts.created')"></el-table-column>
-          <el-table-column prop="updated_at_fmt" :label="t('scripts.updated')"></el-table-column>
-          <el-table-column prop="size" :label="t('scripts.size')" width="90"></el-table-column>
-          <el-table-column prop="entry" :label="t('scripts.entry')" width="120"></el-table-column>
+        <el-table :data="items" stripe size="small" class="scripts-table" style="width:100%;">
+          <el-table-column :label="t('scripts.name')" min-width="220">
+            <template #default="scope">
+              <div class="script-main">
+                <span class="script-name">{{ scope.row.name || '--' }}</span>
+                <span class="script-entry">{{ t('scripts.entry') }}：{{ scope.row.entry || '--' }}</span>
+                <span class="script-size">{{ t('scripts.size') }}：{{ scope.row.size == null ? '--' : scope.row.size }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('scripts.desc')" min-width="280">
+            <template #default="scope">
+              <div class="script-desc">{{ scope.row.description || t('common.none') }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('scripts.created') + ' / ' + t('scripts.updated')" min-width="220">
+            <template #default="scope">
+              <div class="script-meta">
+                <span>{{ t('scripts.created') }}：{{ scope.row.created_at_fmt || '--' }}</span>
+                <span>{{ t('scripts.updated') }}：{{ scope.row.updated_at_fmt || '--' }}</span>
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column :label="t('scripts.ops')" width="200">
             <template #default="scope">
               <el-button size="small" @click="edit(scope.row.name)">{{ t('common.edit') }}</el-button>
@@ -250,7 +266,8 @@
     props:['routeParams'],
     setup(props){
       const isNew = ref(!!(props.routeParams && props.routeParams.isNew));
-      const name = ref(props.routeParams?.name || (new Date()).toISOString().replace(/[:T]/g,'').slice(0, 15)+'.py');
+      const originalName = ref(props.routeParams?.name || '');
+      const name = ref(originalName.value);
       const description = ref('');
       const content = ref('');
       const params = ref('{ "name": "world" }');
@@ -258,9 +275,15 @@
       const editorRef = ref(null); let editor = null;
       const jsonRef = ref(null); let jsonEditor = null;
       async function init(){
-        if(!isNew.value && name.value){
-          const r = await apiFetch('/api/scripts/'+encodeURIComponent(name.value));
-          if(r.status===200){ description.value = r.json.data?.description||''; content.value = r.json.data?.content||''; }
+        if(!isNew.value && originalName.value){
+          const r = await apiFetch('/api/scripts/'+encodeURIComponent(originalName.value));
+          if(r.status===200){
+            const data = r.json.data||{};
+            name.value = data.name || name.value || originalName.value;
+            originalName.value = data.name || originalName.value;
+            description.value = data.description||'';
+            content.value = data.content||'';
+          }
         }
         const monaco = await ensureMonaco();
         editor = monaco.editor.create(editorRef.value, { value: content.value||'', language: 'python', theme:'vs', automaticLayout:true, minimap:{enabled:false} });
@@ -271,11 +294,28 @@
         watch(params, (v)=>{ if(jsonEditor && jsonEditor.getValue()!==v) jsonEditor.setValue(v||''); });
       }
       async function save(andTest){
-        const nm = isNew.value ? (prompt('输入脚本名', name.value)||name.value) : name.value;
+        const nm = (name.value || '').trim();
+        if(!nm){
+          Alert('请填写脚本名称','warning');
+          return;
+        }
         let r;
-        if(isNew.value){ r = await apiFetch('/api/scripts', {method:'POST', body: JSON.stringify({name: nm, description: description.value, content: content.value, entry:'main'})}); }
-        else { r = await apiFetch('/api/scripts/'+encodeURIComponent(nm), {method:'PUT', body: JSON.stringify({description: description.value, content: content.value})}); }
-        if(r.status===200){ isNew.value = false; name.value = nm; andTest? await testRun() : Alert(t('scripts.saved'), 'success'); }
+        if(isNew.value){
+          r = await apiFetch('/api/scripts', {method:'POST', body: JSON.stringify({name: nm, description: description.value, content: content.value, entry:'main'})});
+        }
+        else {
+          const body = { description: description.value, content: content.value };
+          if(nm !== originalName.value){
+            body.new_name = nm;
+          }
+          r = await apiFetch('/api/scripts/'+encodeURIComponent(originalName.value || nm), {method:'PUT', body: JSON.stringify(body)});
+        }
+        if(r.status===200){
+          isNew.value = false;
+          name.value = nm;
+          originalName.value = nm;
+          andTest? await testRun() : Alert(t('scripts.saved'), 'success');
+        }
         else { Alert(t('scripts.saveFailed')+': '+(r.json?.message||r.text), 'error'); }
       }
       async function testRun(){
@@ -291,9 +331,11 @@
     template: `
       <div class="row">
         <div class="col card"><div class="card-body">
-          <h3 style="margin:0 0 6px;">{{ t('scripts.editTitle') }}{{ name }}</h3>
-          <label>{{ t('scripts.desc') }}</label>
-          <el-input v-model="description" />
+          <h3 style="margin:0 0 6px;">{{ t('scripts.editTitle') }}{{ name || '--' }}</h3>
+          <label>{{ t('scripts.name') }}</label>
+          <el-input v-model="name" placeholder="demo.py" clearable />
+          <label style="margin-top:8px;">{{ t('scripts.desc') }}</label>
+          <el-input v-model="description" :placeholder="t('scripts.desc')" />
           <label style="margin-top:8px;">脚本内容</label>
           <div ref="editorRef" style="height:360px; border:1px solid #e5e7eb; border-radius:8px;"></div>
           <div style="margin-top:10px; display:flex; gap:10px;">
@@ -303,7 +345,7 @@
           </div>
         </div></div>
         <div class="col card"><div class="card-body">
-          <label>参数(JSON)</label>
+          <label>调用参数(JSON)</label>
           <div ref="jsonRef" style="height:160px; border:1px solid #e5e7eb; border-radius:8px;"></div>
           <label>输出/日志</label>
           <pre style="min-height:160px;">{{ result }}</pre>

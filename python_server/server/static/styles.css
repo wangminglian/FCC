@@ -135,3 +135,28 @@ footer{ color:var(--muted); padding:16px 20px; border-top:1px solid var(--line);
   color:var(--muted);
 }
 
+.scripts-table .script-main{
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+.scripts-table .script-name{
+  font-weight:600;
+}
+.scripts-table .script-entry,
+.scripts-table .script-size{
+  font-size:12px;
+  color:var(--muted);
+}
+.scripts-table .script-desc{
+  white-space:normal;
+  word-break:break-word;
+}
+.scripts-table .script-meta{
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  font-size:12px;
+  color:var(--muted);
+}
+
