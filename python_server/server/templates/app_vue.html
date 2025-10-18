@@ -264,13 +264,17 @@
   const ScriptEditView = {
     name:'ScriptEditView',
     props:['routeParams'],
-    setup(props){
-      const isNew = ref(!!(props.routeParams && props.routeParams.isNew));
-      const originalName = ref(props.routeParams?.name || '');
-      const name = ref(originalName.value);
-      const description = ref('');
-      const content = ref('');
-      const params = ref('{ "name": "world" }');
+      setup(props){
+        const isNew = ref(!!(props.routeParams && props.routeParams.isNew));
+        const originalName = ref(props.routeParams?.name || '');
+        const name = ref(originalName.value);
+        const description = ref('');
+        const DEFAULT_SCRIPT_TEMPLATE = `def main(params):
+    name = params.get('name','world')
+    return {'message': f'hi {name}'}
+`;
+        const content = ref(isNew.value ? DEFAULT_SCRIPT_TEMPLATE : '');
+        const params = ref('{ "name": "world" }');
       const result = ref('');
       const editorRef = ref(null); let editor = null;
       const jsonRef = ref(null); let jsonEditor = null;
