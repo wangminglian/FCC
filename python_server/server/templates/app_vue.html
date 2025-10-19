@@ -274,29 +274,168 @@
     return {'message': f'hi {name}'}
 `;
         const content = ref(isNew.value ? DEFAULT_SCRIPT_TEMPLATE : '');
-        const params = ref('{ "name": "world" }');
-      const result = ref('');
-      const editorRef = ref(null); let editor = null;
-      const jsonRef = ref(null); let jsonEditor = null;
-      async function init(){
-        if(!isNew.value && originalName.value){
-          const r = await apiFetch('/api/scripts/'+encodeURIComponent(originalName.value));
-          if(r.status===200){
-            const data = r.json.data||{};
-            name.value = data.name || name.value || originalName.value;
-            originalName.value = data.name || originalName.value;
-            description.value = data.description||'';
-            content.value = data.content||'';
+        const params = ref('{\n  "name": "world"\n}');
+        const paramMode = ref('json');
+        let paramSeed = 0;
+        const paramItems = ref([{ id: ++paramSeed, key: '', type: 'string', value: '' }]);
+        const PARAM_TYPE_OPTIONS = [
+          { label: '字符串', value: 'string' },
+          { label: '数字', value: 'number' },
+          { label: '布尔', value: 'boolean' },
+          { label: 'JSON', value: 'json' }
+        ];
+        const paramFormError = ref('');
+        const result = ref('');
+        const editorRef = ref(null); let editor = null;
+        const jsonRef = ref(null); let jsonEditor = null;
+        let syncingFromForm = false;
+        let syncingFromJson = false;
+        function ensureParamItemsFromJson(){
+          let data = {};
+          const raw = params.value && params.value.trim() ? params.value : '{}';
+          try{
+            data = raw ? JSON.parse(raw) : {};
+          }catch(err){
+            throw new Error('JSON 解析失败: '+err.message);
+          }
+          if(data === null || Array.isArray(data) || typeof data !== 'object'){
+            throw new Error('JSON 根节点必须是对象');
+          }
+          const items = [];
+          for(const [key, value] of Object.entries(data)){
+            const item = { id: ++paramSeed, key, type: 'string', value: '' };
+            if(typeof value === 'string'){ item.type = 'string'; item.value = value; }
+            else if(typeof value === 'number'){ item.type = 'number'; item.value = String(value); }
+            else if(typeof value === 'boolean'){ item.type = 'boolean'; item.value = value; }
+            else {
+              item.type = 'json';
+              item.value = JSON.stringify(value, null, 2);
+            }
+            items.push(item);
+          }
+          if(!items.length){
+            items.push({ id: ++paramSeed, key: '', type: 'string', value: '' });
+          }
+          syncingFromJson = true;
+          paramItems.value = items;
+          syncingFromJson = false;
+          paramFormError.value = '';
+        }
+        function addParamItem(){
+          paramItems.value.push({ id: ++paramSeed, key: '', type: 'string', value: '' });
+        }
+        function removeParamItem(index){
+          if(paramItems.value.length === 1){
+            paramItems.value.splice(index, 1, { id: ++paramSeed, key: '', type: 'string', value: '' });
+            return;
+          }
+          paramItems.value.splice(index, 1);
+          if(!paramItems.value.length){
+            paramItems.value.push({ id: ++paramSeed, key: '', type: 'string', value: '' });
           }
         }
-        const monaco = await ensureMonaco();
-        editor = monaco.editor.create(editorRef.value, { value: content.value||'', language: 'python', theme:'vs', automaticLayout:true, minimap:{enabled:false} });
-        editor.onDidChangeModelContent(()=>{ content.value = editor.getValue(); });
-        jsonEditor = monaco.editor.create(jsonRef.value, { value: params.value||'', language: 'json', theme:'vs', automaticLayout:true, minimap:{enabled:false} });
-        jsonEditor.onDidChangeModelContent(()=>{ params.value = jsonEditor.getValue(); });
-        watch(content, (v)=>{ if(editor && editor.getValue()!==v) editor.setValue(v||''); });
-        watch(params, (v)=>{ if(jsonEditor && jsonEditor.getValue()!==v) jsonEditor.setValue(v||''); });
-      }
+        function onParamTypeChange(item){
+          if(item.type === 'string'){ item.value = ''; }
+          else if(item.type === 'number'){ item.value = '0'; }
+          else if(item.type === 'boolean'){ item.value = true; }
+          else { item.value = '{}'; }
+        }
+        function collectParamsFromItems(strict){
+          const obj = {};
+          for(const item of paramItems.value){
+            const key = (item.key || '').trim();
+            if(!key){
+              if(strict){ throw new Error('存在空的参数名称'); }
+              continue;
+            }
+            if(item.type === 'string'){
+              obj[key] = item.value ?? '';
+              continue;
+            }
+            if(item.type === 'number'){
+              const num = Number(item.value);
+              if(Number.isNaN(num)){
+                if(strict){ throw new Error('参数 '+key+' 的数字值无效'); }
+                return null;
+              }
+              obj[key] = num;
+              continue;
+            }
+            if(item.type === 'boolean'){
+              obj[key] = item.value === true;
+              continue;
+            }
+            if(!item.value){
+              if(strict){ throw new Error('参数 '+key+' 的 JSON 内容不能为空'); }
+              return null;
+            }
+            try{
+              obj[key] = JSON.parse(item.value);
+            }catch(err){
+              if(strict){ throw new Error('参数 '+key+' 的 JSON 内容解析失败: '+err.message); }
+              return null;
+            }
+          }
+          return obj;
+        }
+        function syncParamsFromItems(){
+          if(paramMode.value !== 'form' || syncingFromJson){ return; }
+          const obj = collectParamsFromItems(false);
+          if(obj === null){
+            paramFormError.value = '存在未完成的参数项，请检查输入';
+            return;
+          }
+          paramFormError.value = '';
+          syncingFromForm = true;
+          params.value = JSON.stringify(obj, null, 2);
+          syncingFromForm = false;
+        }
+        watch(paramItems, syncParamsFromItems, { deep: true });
+        watch(paramMode, (next, prev)=>{
+          if(next === prev){ return; }
+          if(next === 'form'){
+            try{
+              ensureParamItemsFromJson();
+            }catch(err){
+              Alert(err.message, 'error');
+              paramMode.value = 'json';
+            }
+            return;
+          }
+          if(prev === 'form' && next === 'json'){
+            const obj = collectParamsFromItems(true);
+            if(obj === null){
+              Alert('参数项存在错误，请修正后再切换 JSON 模式', 'warning');
+              paramMode.value = 'form';
+              return;
+            }
+            syncingFromForm = true;
+            params.value = JSON.stringify(obj, null, 2);
+            syncingFromForm = false;
+          }
+        });
+        async function init(){
+          if(!isNew.value && originalName.value){
+            const r = await apiFetch('/api/scripts/'+encodeURIComponent(originalName.value));
+            if(r.status===200){
+              const data = r.json.data||{};
+              name.value = data.name || name.value || originalName.value;
+              originalName.value = data.name || originalName.value;
+              description.value = data.description||'';
+              content.value = data.content||'';
+            }
+          }
+          const monaco = await ensureMonaco();
+          editor = monaco.editor.create(editorRef.value, { value: content.value||'', language: 'python', theme:'vs', automaticLayout:true, minimap:{enabled:false} });
+          editor.onDidChangeModelContent(()=>{ content.value = editor.getValue(); });
+          jsonEditor = monaco.editor.create(jsonRef.value, { value: params.value||'', language: 'json', theme:'vs', automaticLayout:true, minimap:{enabled:false} });
+          jsonEditor.onDidChangeModelContent(()=>{
+            if(syncingFromForm){ return; }
+            params.value = jsonEditor.getValue();
+          });
+          watch(content, (v)=>{ if(editor && editor.getValue()!==v) editor.setValue(v||''); });
+          watch(params, (v)=>{ if(jsonEditor && jsonEditor.getValue()!==v) jsonEditor.setValue(v||''); });
+        }
       async function save(andTest){
         const nm = (name.value || '').trim();
         if(!nm){
@@ -324,13 +463,29 @@
       }
       async function testRun(){
         if(isNew.value){ Alert('请先保存脚本再测试','warning'); return; }
-        let body; try{ body = JSON.parse(params.value||'{}'); }catch(e){ return Alert('JSON 解析失败: '+e, 'error'); }
+        let body;
+        if(paramMode.value === 'form'){
+          try{
+            const obj = collectParamsFromItems(true);
+            params.value = JSON.stringify(obj, null, 2);
+            body = obj;
+          }catch(err){
+            return Alert(err.message, 'error');
+          }
+        }
+        else {
+          try{
+            body = JSON.parse(params.value||'{}');
+          }catch(e){
+            return Alert('JSON 解析失败: '+e, 'error');
+          }
+        }
         const r = await apiFetch('/api/scripts/'+encodeURIComponent(name.value)+':test', {method:'POST', body: JSON.stringify({params: body})});
         result.value = JSON.stringify(r.json||r.text, null, 2);
       }
       function back(){ navTo('scripts'); }
       onMounted(init);
-      return { t, isNew, name, description, content, params, result, save, testRun, back, editorRef, jsonRef };
+      return { t, isNew, name, description, content, params, paramMode, paramItems, PARAM_TYPE_OPTIONS, paramFormError, result, save, testRun, back, editorRef, jsonRef, addParamItem, removeParamItem, onParamTypeChange };
     },
     template: `
       <div class="row">
@@ -349,9 +504,42 @@
           </div>
         </div></div>
         <div class="col card"><div class="card-body">
-          <label>调用参数(JSON)</label>
-          <div ref="jsonRef" style="height:160px; border:1px solid #e5e7eb; border-radius:8px;"></div>
-          <label>输出/日志</label>
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <label style="margin-bottom:0;">调用参数</label>
+            <el-radio-group v-model="paramMode" size="small">
+              <el-radio-button label="json">JSON 模式</el-radio-button>
+              <el-radio-button label="form">参数项模式</el-radio-button>
+            </el-radio-group>
+          </div>
+          <div v-show="paramMode==='json'" style="margin-top:8px;">
+            <div ref="jsonRef" style="height:200px; border:1px solid #e5e7eb; border-radius:8px;"></div>
+          </div>
+          <div v-if="paramMode==='form'" style="margin-top:8px;">
+            <div v-for="(item, idx) in paramItems" :key="item.id" style="display:flex; gap:8px; align-items:flex-start; margin-bottom:8px; flex-wrap:wrap;">
+              <el-input v-model="item.key" placeholder="参数名称" size="small" style="flex:1 1 160px;"/>
+              <el-select v-model="item.type" size="small" style="width:120px;" @change="onParamTypeChange(item)">
+                <el-option v-for="opt in PARAM_TYPE_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
+              </el-select>
+              <el-input v-if="item.type==='string'" v-model="item.value" placeholder="参数值" size="small" style="flex:1 1 160px;" />
+              <el-input v-else-if="item.type==='number'" v-model="item.value" placeholder="参数值" size="small" style="flex:1 1 160px;" />
+              <el-switch v-else-if="item.type==='boolean'" v-model="item.value" :active-text="'是'" :inactive-text="'否'"/>
+              <el-input
+                v-else
+                type="textarea"
+                v-model="item.value"
+                placeholder="填写合法的 JSON 片段"
+                :autosize="{ minRows: 2, maxRows: 4 }"
+                size="small"
+                style="flex:1 1 220px;"
+              />
+              <el-button type="danger" size="small" text @click="removeParamItem(idx)">移除</el-button>
+            </div>
+            <el-button type="primary" link size="small" @click="addParamItem">新增参数</el-button>
+            <el-alert v-if="paramFormError" :title="paramFormError" type="warning" show-icon style="margin-top:8px;" />
+            <label style="display:block; margin-top:12px;">JSON 预览</label>
+            <pre style="min-height:120px; border:1px solid #e5e7eb; border-radius:8px; padding:8px; background:#f9fafb; white-space:pre-wrap; word-break:break-all;">{{ params }}</pre>
+          </div>
+          <label style="margin-top:12px;">结果/日志</label>
           <pre style="min-height:160px;">{{ result }}</pre>
         </div></div>
       </div>

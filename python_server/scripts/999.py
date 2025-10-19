@@ -1,4 +1,5 @@
 import numpy as np
 def main(params):
-    name = params.get('name','world')
-    return {'message': f'999函数 {name}'}
+    name = params.get('name','')
+    tp = params.get('tp','')
+    return {'message': f'999函数 {name},tp:{tp}'}
