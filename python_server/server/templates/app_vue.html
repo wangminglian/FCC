@@ -275,7 +275,7 @@
 `;
         const content = ref(isNew.value ? DEFAULT_SCRIPT_TEMPLATE : '');
         const params = ref('{\n  "name": "world"\n}');
-        const paramMode = ref('json');
+        const paramMode = ref('form');
         let paramSeed = 0;
         const paramItems = ref([{ id: ++paramSeed, key: '', type: 'string', value: '' }]);
         const PARAM_TYPE_OPTIONS = [
@@ -334,6 +334,48 @@
             paramItems.value.push({ id: ++paramSeed, key: '', type: 'string', value: '' });
           }
         }
+        async function copyParamReference(item){
+          const key = (item.key || '').trim();
+          if(!key){
+            Alert('请先填写参数名称，再引用', 'warning');
+            return;
+          }
+          const defaults = { string: "''", number: '0', boolean: 'False', json: '{}' };
+          const fallbackDefault = defaults[item.type] ?? "''";
+          const keyForString = key.replace(/'/g, "\\'");
+          const snippet = `${key} = params.get('${keyForString}', ${fallbackDefault})`;
+          let copied = false;
+          if(window.navigator && window.navigator.clipboard && window.navigator.clipboard.writeText){
+            try{
+              await window.navigator.clipboard.writeText(snippet);
+              copied = true;
+            }catch(err){
+              console.error('clipboard api failed', err);
+            }
+          }
+          if(!copied){
+            const textarea = document.createElement('textarea');
+            textarea.value = snippet;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.focus();
+            textarea.select();
+            try{
+              copied = document.execCommand('copy');
+            }catch(err){
+              console.error('execCommand copy failed', err);
+              copied = false;
+            }finally{
+              document.body.removeChild(textarea);
+            }
+          }
+          if(copied){
+            Alert('已复制参数到剪贴板', 'success');
+          }else{
+            Alert('复制失败，请手动复制: '+snippet, 'error');
+          }
+        }
         function onParamTypeChange(item){
           if(item.type === 'string'){ item.value = ''; }
           else if(item.type === 'number'){ item.value = '0'; }
@@ -378,6 +420,16 @@
           }
           return obj;
         }
+        function prepareFormItemsFromJson(){
+          try{
+            ensureParamItemsFromJson();
+            return true;
+          }catch(err){
+            Alert(err.message, 'error');
+            paramMode.value = 'json';
+            return false;
+          }
+        }
         function syncParamsFromItems(){
           if(paramMode.value !== 'form' || syncingFromJson){ return; }
           const obj = collectParamsFromItems(false);
@@ -394,12 +446,7 @@
         watch(paramMode, (next, prev)=>{
           if(next === prev){ return; }
           if(next === 'form'){
-            try{
-              ensureParamItemsFromJson();
-            }catch(err){
-              Alert(err.message, 'error');
-              paramMode.value = 'json';
-            }
+            prepareFormItemsFromJson();
             return;
           }
           if(prev === 'form' && next === 'json'){
@@ -415,6 +462,9 @@
           }
         });
         async function init(){
+          if(paramMode.value === 'form'){
+            prepareFormItemsFromJson();
+          }
           if(!isNew.value && originalName.value){
             const r = await apiFetch('/api/scripts/'+encodeURIComponent(originalName.value));
             if(r.status===200){
@@ -485,7 +535,7 @@
       }
       function back(){ navTo('scripts'); }
       onMounted(init);
-      return { t, isNew, name, description, content, params, paramMode, paramItems, PARAM_TYPE_OPTIONS, paramFormError, result, save, testRun, back, editorRef, jsonRef, addParamItem, removeParamItem, onParamTypeChange };
+      return { t, isNew, name, description, content, params, paramMode, paramItems, PARAM_TYPE_OPTIONS, paramFormError, result, save, testRun, back, editorRef, jsonRef, addParamItem, removeParamItem, copyParamReference, onParamTypeChange };
     },
     template: `
       <div class="row">
@@ -515,13 +565,13 @@
             <div ref="jsonRef" style="height:200px; border:1px solid #e5e7eb; border-radius:8px;"></div>
           </div>
           <div v-if="paramMode==='form'" style="margin-top:8px;">
-            <div v-for="(item, idx) in paramItems" :key="item.id" style="display:flex; gap:8px; align-items:flex-start; margin-bottom:8px; flex-wrap:wrap;">
-              <el-input v-model="item.key" placeholder="参数名称" size="small" style="flex:1 1 160px;"/>
-              <el-select v-model="item.type" size="small" style="width:120px;" @change="onParamTypeChange(item)">
+            <div v-for="(item, idx) in paramItems" :key="item.id" style="display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap;">
+              <el-input v-model="item.key" placeholder="参数名称" size="small" style="flex:1 1 140px; min-width:120px;"/>
+              <el-select v-model="item.type" size="small" style="width:110px; min-width:100px;" @change="onParamTypeChange(item)">
                 <el-option v-for="opt in PARAM_TYPE_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
               </el-select>
-              <el-input v-if="item.type==='string'" v-model="item.value" placeholder="参数值" size="small" style="flex:1 1 160px;" />
-              <el-input v-else-if="item.type==='number'" v-model="item.value" placeholder="参数值" size="small" style="flex:1 1 160px;" />
+              <el-input v-if="item.type==='string'" v-model="item.value" placeholder="参数值" size="small" style="flex:1 1 140px; min-width:120px;" />
+              <el-input v-else-if="item.type==='number'" v-model="item.value" placeholder="参数值" size="small" style="flex:1 1 140px; min-width:120px;" />
               <el-switch v-else-if="item.type==='boolean'" v-model="item.value" :active-text="'是'" :inactive-text="'否'"/>
               <el-input
                 v-else
@@ -530,9 +580,10 @@
                 placeholder="填写合法的 JSON 片段"
                 :autosize="{ minRows: 2, maxRows: 4 }"
                 size="small"
-                style="flex:1 1 220px;"
+                style="flex:1 1 180px; min-width:150px;"
               />
-              <el-button type="danger" size="small" text @click="removeParamItem(idx)">移除</el-button>
+              <el-button size="small" type="primary" plain @click="copyParamReference(item)">引用</el-button>
+              <el-button size="small" type="danger" plain @click="removeParamItem(idx)">移除</el-button>
             </div>
             <el-button type="primary" link size="small" @click="addParamItem">新增参数</el-button>
             <el-alert v-if="paramFormError" :title="paramFormError" type="warning" show-icon style="margin-top:8px;" />
