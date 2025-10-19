@@ -1,4 +1,4 @@
-# Docker 部署方法
+﻿# Docker 部署方法
 
 ## 1. 环境与前置准备
 - 一台 64 位 Linux 服务器（建议 Ubuntu 20.04+/CentOS 8+），已安装 Docker 23+ 与 docker compose v2。
@@ -18,29 +18,51 @@
    - `scripts_dir`: 如需覆盖，设置 `/app/python_server/scripts`。
    - `debug`: 生产环境设置为 `false`。
    - `api_key`: 视需求设置访问密钥，可通过环境变量 `PYSV_API_KEY` 覆盖。
+- 请确保宿主机存在 /opt/fcc/config 目录并包含 config.prod.yaml 文件；目录或文件缺失会导致绑定挂载失败。
 3. 运行容器前，将配置文件挂载或设置环境变量 `PYSV_CONFIG=/app/python_server/config.prod.yaml`。
 
 ## 3. Dockerfile 示例
-在项目根目录创建 `Dockerfile`（若已存在可按需调整）：
+在项目根目录创建 `Dockerfile`（若已存在可按需调整）。为应对国内网络环境，可通过构建参数切换镜像源，并借助 BuildKit 缓存提速：
 
 ```dockerfile
 FROM python:3.11-slim
 
+ARG DEBIAN_FRONTEND=noninteractive
+ARG DEBIAN_MIRROR=mirrors.aliyun.com
+ARG PYPI_MIRROR=https://mirrors.aliyun.com/pypi/simple
+ARG PYPI_TRUSTED_HOST=mirrors.aliyun.com
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_INDEX_URL=${PYPI_MIRROR} \
+    PIP_TRUSTED_HOST=${PYPI_TRUSTED_HOST}
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    && rm -rf /var/lib/apt/lists/*
+# 利用 BuildKit 缓存 apt，并在检测到文件时替换默认 Debian 镜像源
+RUN --mount=type=cache,target=/var/cache/apt \
+    --mount=type=cache,target=/var/lib/apt/lists \
+    set -eux; \
+    if [ -f /etc/apt/sources.list ]; then \
+      sed -i "s@deb.debian.org@${DEBIAN_MIRROR}@g; s@security.debian.org@${DEBIAN_MIRROR}@g" /etc/apt/sources.list; \
+    fi; \
+    if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+      sed -i "s@deb.debian.org@${DEBIAN_MIRROR}@g" /etc/apt/sources.list.d/debian.sources; \
+      sed -i "s@security.debian.org@${DEBIAN_MIRROR}@g" /etc/apt/sources.list.d/debian.sources; \
+    fi; \
+    apt-get -o Acquire::ForceIPv4=true update && \
+    apt-get install -y --no-install-recommends ca-certificates build-essential && \
+    rm -rf /var/lib/apt/lists/*
 
 COPY python_server ./python_server
 
 WORKDIR /app/python_server
 
-RUN pip install --no-cache-dir flask sqlite-utils pyyaml \
-    && python -m compileall server
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --upgrade pip setuptools wheel && \
+    pip install flask sqlite-utils pyyaml && \
+    python -m compileall server
 
 # 默认为生产配置，可按需覆盖
 ENV PYSV_CONFIG=/app/python_server/config.prod.yaml \
@@ -51,8 +73,7 @@ EXPOSE 8080
 CMD ["python", "run_dev.py"]
 ```
 
-> 如需使用多阶段构建，可在基础镜像中预先安装依赖，再将 `python_server` 拷贝到运行镜像，减小最终镜像体积。
-
+> 构建时可通过 `--build-arg DEBIAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/debian` 或 `--build-arg PYPI_MIRROR=https://pypi.tuna.tsinghua.edu.cn/simple` 指定其他镜像；若使用传统 Docker 引擎，请先设置 `DOCKER_BUILDKIT=1` 以启用缓存挂载。上述条件判断仅在检测到 `/etc/apt/sources.list` 或 `debian.sources` 时执行替换，可避免 Debian Bookworm 之后因文件缺失触发的 `sed` 报错。
 ## 4. 构建镜像
 在项目根目录执行：
 
@@ -71,14 +92,15 @@ docker run -d \
   -p 8080:8080 \
   -v /opt/fcc/runtime/scripts:/app/python_server/scripts \
   -v /opt/fcc/runtime/data:/app/python_server/data \
-  -v /opt/fcc/config/config.prod.yaml:/app/python_server/config.prod.yaml:ro \
-  -e PYSV_CONFIG=/app/python_server/config.prod.yaml \
-  -e PYSV_API_KEY=你的访问密钥 \
+  -v /opt/fcc/config:/app/python_server/config:ro \
+  -e PYSV_CONFIG=/app/python_server/config/config.prod.yaml \
+  -e PYSV_API_KEY="" \
   fcc/python-server:latest
 ```
 
 说明：
 - 将 `PYSV_API_KEY` 替换为实际密钥；为空表示不启用认证。
+- 请确保宿主机存在 `/opt/fcc/config` 目录并已写入 `config.prod.yaml`，目录或文件缺失会导致绑定挂载失败。
 - 若需要自定义端口，可调整 `-p 外部端口:8080`。
 - 数据库目录挂载到 `/app/python_server/data`，运行时会在该目录下生成 `data.db`。
 
@@ -93,12 +115,12 @@ services:
     ports:
       - "8080:8080"
     environment:
-      PYSV_CONFIG: /app/python_server/config.prod.yaml
+      PYSV_CONFIG: /app/python_server/config/config.prod.yaml
       PYSV_API_KEY: "你的访问密钥"
     volumes:
       - /opt/fcc/runtime/scripts:/app/python_server/scripts
       - /opt/fcc/runtime/data:/app/python_server/data
-      - /opt/fcc/config/config.prod.yaml:/app/python_server/config.prod.yaml:ro
+      - /opt/fcc/config:/app/python_server/config:ro
     restart: unless-stopped
 ```
 
