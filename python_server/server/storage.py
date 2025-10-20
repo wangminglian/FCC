@@ -34,11 +34,21 @@ class Storage:
                     name TEXT PRIMARY KEY,
                     description TEXT DEFAULT '',
                     entry TEXT DEFAULT 'main',
+                    call_params TEXT DEFAULT '',
+                    call_params_mode TEXT DEFAULT 'form',
                     created_at INTEGER NOT NULL,
                     updated_at INTEGER NOT NULL
                 )
                 """
             )
+            try:
+                con.execute("ALTER TABLE scripts ADD COLUMN call_params TEXT DEFAULT ''")
+            except sqlite3.OperationalError:
+                pass
+            try:
+                con.execute("ALTER TABLE scripts ADD COLUMN call_params_mode TEXT DEFAULT 'form'")
+            except sqlite3.OperationalError:
+                pass
             con.execute(
                 """
                 CREATE TABLE IF NOT EXISTS routes (
@@ -133,17 +143,21 @@ class Storage:
         safe_name = self._safe_script_name(name)
         path = os.path.join(self.scripts_dir, safe_name)
         with self._conn() as con:
-            row = con.execute("SELECT name, description, entry, created_at, updated_at FROM scripts WHERE name=?", (safe_name,)).fetchone()
+            row = con.execute("SELECT name, description, entry, call_params, call_params_mode, created_at, updated_at FROM scripts WHERE name=?", (safe_name,)).fetchone()
         if not row or not os.path.exists(path):
             return None
         with open(path, 'r', encoding='utf-8') as f:
             content = f.read()
         size = os.path.getsize(path)
+        params_text = row["call_params"] if "call_params" in row.keys() else None
+        mode_text = row["call_params_mode"] if "call_params_mode" in row.keys() else None
         return {
             "name": safe_name,
             "description": row["description"],
             "entry": row["entry"],
             "content": content,
+            "call_params": params_text if params_text is not None else "",
+            "call_params_mode": (mode_text or "form"),
             "size": size,
             "created_at": row["created_at"],
             "created_at_fmt": fmt_ts(row["created_at"]),
@@ -151,16 +165,24 @@ class Storage:
             "updated_at_fmt": fmt_ts(row["updated_at"]),
         }
 
-    def save_script(self, name: str, content: Optional[str] = None, *, description: Optional[str] = None, entry: Optional[str] = None) -> Dict[str, Any]:
+    def save_script(self, name: str, content: Optional[str] = None, *, description: Optional[str] = None, entry: Optional[str] = None, call_params: Optional[str] = None, call_params_mode: Optional[str] = None) -> Dict[str, Any]:
         safe_name = self._safe_script_name(name)
         path = os.path.join(self.scripts_dir, safe_name)
         now = _now()
+        mode_normalized: Optional[str] = None
+        if call_params_mode is not None:
+            mode_normalized = (call_params_mode or "").strip().lower() or "form"
+            if mode_normalized not in ("form", "json"):
+                mode_normalized = "form"
+        params_text = call_params if call_params is not None else None
+        if params_text is not None and not isinstance(params_text, str):
+            params_text = json.dumps(params_text, ensure_ascii=False)
         with self._conn() as con:
             exists = con.execute("SELECT name FROM scripts WHERE name=?", (safe_name,)).fetchone() is not None
             if not exists:
                 con.execute(
-                    "INSERT INTO scripts(name, description, entry, created_at, updated_at) VALUES (?,?,?,?,?)",
-                    (safe_name, description or "", entry or "main", now, now)
+                    "INSERT INTO scripts(name, description, entry, call_params, call_params_mode, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+                    (safe_name, description or "", entry or "main", params_text or "", mode_normalized or "form", now, now)
                 )
             else:
                 fields = []
@@ -169,6 +191,10 @@ class Storage:
                     fields.append("description=?"); args.append(description)
                 if entry is not None:
                     fields.append("entry=?"); args.append(entry)
+                if params_text is not None:
+                    fields.append("call_params=?"); args.append(params_text)
+                if mode_normalized is not None:
+                    fields.append("call_params_mode=?"); args.append(mode_normalized)
                 fields.append("updated_at=?"); args.append(now)
                 if fields:
                     sql = "UPDATE scripts SET " + ",".join(fields) + " WHERE name=?"
@@ -183,12 +209,12 @@ class Storage:
         assert meta is not None
         return meta
 
-    def rename_script(self, old_name: str, new_name: str, content: Optional[str] = None, *, description: Optional[str] = None, entry: Optional[str] = None) -> Dict[str, Any]:
+    def rename_script(self, old_name: str, new_name: str, content: Optional[str] = None, *, description: Optional[str] = None, entry: Optional[str] = None, call_params: Optional[str] = None, call_params_mode: Optional[str] = None) -> Dict[str, Any]:
         old_safe = self._safe_script_name(old_name)
         new_safe = self._safe_script_name(new_name)
         if old_safe == new_safe:
             # Nothing to rename; fall back to regular save/update
-            return self.save_script(old_safe, content, description=description, entry=entry)
+            return self.save_script(old_safe, content, description=description, entry=entry, call_params=call_params, call_params_mode=call_params_mode)
         old_path = os.path.join(self.scripts_dir, old_safe)
         new_path = os.path.join(self.scripts_dir, new_safe)
         if not os.path.exists(old_path):
@@ -196,18 +222,28 @@ class Storage:
         if os.path.exists(new_path):
             raise FileExistsError("script_exists")
         now = _now()
+        mode_normalized: Optional[str] = None
+        if call_params_mode is not None:
+            mode_normalized = (call_params_mode or "").strip().lower() or "form"
+            if mode_normalized not in ("form", "json"):
+                mode_normalized = "form"
+        params_text = call_params if call_params is not None else None
+        if params_text is not None and not isinstance(params_text, str):
+            params_text = json.dumps(params_text, ensure_ascii=False)
         with self._conn() as con:
             row = con.execute(
-                "SELECT description, entry, created_at FROM scripts WHERE name=?",
+                "SELECT description, entry, call_params, call_params_mode, created_at FROM scripts WHERE name=?",
                 (old_safe,)
             ).fetchone()
             if not row:
                 raise FileNotFoundError("script_not_found")
             new_desc = description if description is not None else row["description"]
             new_entry = entry if entry is not None else row["entry"]
+            new_params = params_text if params_text is not None else (row["call_params"] if "call_params" in row.keys() else "")
+            new_mode = mode_normalized if mode_normalized is not None else (row["call_params_mode"] if "call_params_mode" in row.keys() else "form")
             con.execute(
-                "UPDATE scripts SET name=?, description=?, entry=?, updated_at=? WHERE name=?",
-                (new_safe, new_desc, new_entry, now, old_safe)
+                "UPDATE scripts SET name=?, description=?, entry=?, call_params=?, call_params_mode=?, updated_at=? WHERE name=?",
+                (new_safe, new_desc, new_entry, new_params or "", (new_mode or "form"), now, old_safe)
             )
             con.execute(
                 "UPDATE routes SET script=?, updated_at=? WHERE script=?",

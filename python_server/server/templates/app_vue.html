@@ -293,6 +293,7 @@
         let previousExpanded = false;
         let syncingFromForm = false;
         let syncingFromJson = false;
+        let skipNextParamModeWatch = false;
         function ensureParamItemsFromJson(){
           let data = {};
           const raw = params.value && params.value.trim() ? params.value : '{}';
@@ -476,6 +477,10 @@
         watch(paramItems, syncParamsFromItems, { deep: true });
         watch(paramMode, (next, prev)=>{
           if(next === prev){ return; }
+          if(skipNextParamModeWatch){
+            skipNextParamModeWatch = false;
+            return;
+          }
           if(next === 'form'){
             prepareFormItemsFromJson();
             return;
@@ -493,9 +498,6 @@
           }
         });
         async function init(){
-          if(paramMode.value === 'form'){
-            prepareFormItemsFromJson();
-          }
           if(!isNew.value && originalName.value){
             const r = await apiFetch('/api/scripts/'+encodeURIComponent(originalName.value));
             if(r.status===200){
@@ -504,7 +506,24 @@
               originalName.value = data.name || originalName.value;
               description.value = data.description||'';
               content.value = data.content||'';
+              const serverParams = typeof data.call_params === 'string' ? data.call_params : '';
+              if(serverParams && serverParams.trim()){
+                params.value = serverParams;
+              }
+              const modeValue = data.call_params_mode;
+              if(typeof modeValue === 'string'){
+                const normalized = modeValue.trim().toLowerCase();
+                if(normalized === 'form' || normalized === 'json'){
+                  skipNextParamModeWatch = true;
+                  paramMode.value = normalized;
+                }
+              }
             }
+          }
+          if(paramMode.value === 'form'){
+            prepareFormItemsFromJson();
+          }else{
+            paramFormError.value = '';
           }
           const monaco = await ensureMonaco();
           editor = monaco.editor.create(editorRef.value, { value: content.value||'', language: 'python', theme:'vs', automaticLayout:true, minimap:{enabled:false} });
@@ -523,21 +542,62 @@
           Alert('请填写脚本名称','warning');
           return;
         }
+        if(paramMode.value === 'form'){
+          try{
+            const obj = collectParamsFromItems(true);
+            params.value = JSON.stringify(obj, null, 2);
+          }catch(err){
+            Alert(err.message, 'error');
+            return;
+          }
+        }else{
+          if(!(params.value || '').trim()){
+            params.value = '{}';
+          }
+          try{
+            JSON.parse(params.value || '{}');
+          }catch(err){
+            Alert('JSON 解析失败: '+err.message, 'error');
+            return;
+          }
+        }
         let r;
         if(isNew.value){
-          r = await apiFetch('/api/scripts', {method:'POST', body: JSON.stringify({name: nm, description: description.value, content: content.value, entry:'main'})});
+          r = await apiFetch('/api/scripts', {method:'POST', body: JSON.stringify({name: nm, description: description.value, content: content.value, entry:'main', call_params: params.value, call_params_mode: paramMode.value})});
         }
         else {
-          const body = { description: description.value, content: content.value };
+          const body = { description: description.value, content: content.value, call_params: params.value, call_params_mode: paramMode.value };
           if(nm !== originalName.value){
             body.new_name = nm;
           }
           r = await apiFetch('/api/scripts/'+encodeURIComponent(originalName.value || nm), {method:'PUT', body: JSON.stringify(body)});
         }
         if(r.status===200){
+          const data = r.json?.data || {};
           isNew.value = false;
-          name.value = nm;
-          originalName.value = nm;
+          name.value = data.name || nm;
+          originalName.value = data.name || nm;
+          if(data.description !== undefined){
+            description.value = data.description;
+          }
+          if(data.content !== undefined){
+            content.value = data.content;
+          }
+          if(typeof data.call_params === 'string'){
+            params.value = data.call_params || params.value;
+          }
+          if(typeof data.call_params_mode === 'string'){
+            const normalized = data.call_params_mode.trim().toLowerCase();
+            if(normalized === 'form' || normalized === 'json'){
+              skipNextParamModeWatch = true;
+              paramMode.value = normalized;
+            }
+          }
+          if(paramMode.value === 'form'){
+            prepareFormItemsFromJson();
+          }else{
+            paramFormError.value = '';
+          }
           andTest? await testRun() : Alert(t('scripts.saved'), 'success');
         }
         else { Alert(t('scripts.saveFailed')+': '+(r.json?.message||r.text), 'error'); }

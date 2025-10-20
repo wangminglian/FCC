@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 import os
 import time
+import json
 from typing import Any, Dict
 
 from flask import Flask, jsonify, request, render_template, redirect, url_for
@@ -92,11 +93,15 @@ def create_app() -> Flask:
         template = (body.get("template") or "basic").strip().lower() or "basic"
         description = (body.get("description") or "").strip()
         content = body.get("content")
+        call_params = body.get("call_params")
+        if call_params is not None and not isinstance(call_params, str):
+            call_params = json.dumps(call_params, ensure_ascii=False)
+        call_params_mode = body.get("call_params_mode")
         if not name:
             return jsonify(err(rid, "missing field 'name'", 40001, 400)[0]), 400
         if content is None:
             content = _template_content(template, entry)
-        info = storage.save_script(name, content, description=description, entry=entry)
+        info = storage.save_script(name, content, description=description, entry=entry, call_params=call_params, call_params_mode=call_params_mode)
         log_info("create_script", rid, name=info.get("name"))
         return jsonify(ok(rid, info)[0])
     @app.get("/api/scripts/<path:name>")
@@ -114,14 +119,18 @@ def create_app() -> Flask:
         entry = body.get("entry")
         description = body.get("description")
         new_name = (body.get("new_name") or "").strip()
-        if content is None and entry is None and description is None and not new_name:
+        call_params = body.get("call_params")
+        if call_params is not None and not isinstance(call_params, str):
+            call_params = json.dumps(call_params, ensure_ascii=False)
+        call_params_mode = body.get("call_params_mode")
+        if content is None and entry is None and description is None and not new_name and call_params is None and call_params_mode is None:
             return jsonify(err(rid, "nothing to update", 40002, 400)[0]), 400
         try:
             if new_name:
-                info = storage.rename_script(name, new_name, content, description=description, entry=entry)
+                info = storage.rename_script(name, new_name, content, description=description, entry=entry, call_params=call_params, call_params_mode=call_params_mode)
                 log_info("rename_script", rid, name=info.get("name"), old=name)
             else:
-                info = storage.save_script(name, content, description=description, entry=entry)
+                info = storage.save_script(name, content, description=description, entry=entry, call_params=call_params, call_params_mode=call_params_mode)
                 log_info("update_script", rid, name=info.get("name"))
             return jsonify(ok(rid, info)[0])
         except FileNotFoundError:
