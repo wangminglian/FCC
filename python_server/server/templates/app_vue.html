@@ -33,6 +33,11 @@
         padding: 24px;
         background: linear-gradient(135deg, #f8faff 0%, #eef2ff 100%);
         border-radius: 16px;
+        height: calc(100vh - 96px);
+        max-height: calc(100vh - 96px);
+        min-height: 720px;
+        overflow: hidden;
+        box-sizing: border-box;
       }
       .scripts-view__header {
         background: var(--scripts-view-surface);
@@ -77,52 +82,58 @@
         flex-wrap: wrap;
         gap: 12px;
       }
-      .scripts-view__header-bottom {
+      .scripts-view__header-top {
         display: flex;
         flex-direction: column;
-        gap: 14px;
+        gap: 16px;
+        align-items: stretch;
       }
       @media (min-width: 768px) {
-        .scripts-view__header-bottom {
+        .scripts-view__header-top {
           flex-direction: row;
-          justify-content: space-between;
           align-items: center;
+          justify-content: space-between;
+          gap: 20px;
         }
-      }
-      .scripts-view__metrics {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 16px;
-        align-items: center;
-      }
-      .scripts-view__metric-item {
-        background: var(--scripts-view-soft);
-        border-radius: 12px;
-        padding: 12px 16px;
-        min-width: 140px;
-      }
-      .scripts-view__metric-label {
-        font-size: 12px;
-        color: var(--scripts-view-muted);
-      }
-      .scripts-view__metric-value {
-        display: block;
-        margin-top: 4px;
-        font-size: 20px;
-        font-weight: 600;
-        color: var(--scripts-view-primary);
+        .scripts-view__search {
+          margin-left: auto;
+        }
       }
       .scripts-view__search {
         width: 100%;
         max-width: 320px;
-        margin-left: auto;
       }
       .scripts-view__content {
         margin: 0 !important;
+        flex: 1;
+        overflow: hidden;
+        min-height: 0;
+      }
+      .scripts-view__content.el-row {
+        height: 100%;
+        display: flex;
+        flex-wrap: nowrap;
+      }
+      .scripts-view__content .el-col {
+        height: 100%;
+        display: flex;
+        min-height: 0;
       }
       .scripts-view__panel {
         border-radius: 14px;
         overflow: hidden;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .scripts-view__panel .el-card__body {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        overflow: hidden;
+        min-height: 0;
       }
       .scripts-view__panel-header {
         display: flex;
@@ -167,10 +178,15 @@
         margin-bottom: 16px;
       }
       .scripts-view__tree-scroll {
-        max-height: 520px;
+        flex: 1;
+        max-height: none;
+        min-height: 0;
+        height: 100%;
       }
       .scripts-view__tree-scroll .el-scrollbar__wrap {
         overflow-x: auto;
+        overflow-y: auto;
+        max-height: 100%;
       }
       .scripts-view__tree-scroll .el-tree {
         min-width: 100%;
@@ -251,10 +267,34 @@
       .scripts-view__breadcrumbs span:last-child::after {
         content: '';
       }
+      .scripts-view__tree-body {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        overflow: hidden;
+        min-height: 0;
+      }
+      .scripts-view__tree-body > .scripts-view__tree-scroll {
+        flex: 1;
+        min-height: 0;
+        height: 100%;
+      }
       .scripts-view__list {
         display: flex;
         flex-direction: column;
         gap: 16px;
+        flex: 1;
+        overflow: hidden;
+        min-height: 0;
+      }
+      .scripts-view__table-wrapper {
+        flex: 1;
+        overflow-y: auto;
+        overflow-x: hidden;
+        border-radius: 12px;
+        min-height: 0;
+      }
       }
       .scripts-view__table {
         --el-table-header-bg-color: #f5f7ff;
@@ -346,12 +386,25 @@
       @media (max-width: 767px) {
         .scripts-view {
           padding: 16px;
+          height: auto;
+          min-height: auto;
+          overflow: visible;
         }
         .scripts-view__metrics {
           width: 100%;
         }
         .scripts-view__search {
           max-width: 100%;
+        }
+        .scripts-view__content.el-row {
+          flex-direction: column;
+          height: auto;
+        }
+        .scripts-view__content .el-col {
+          height: auto;
+        }
+        .scripts-view__panel {
+          min-height: 320px;
         }
       }
     `;
@@ -395,6 +448,8 @@
         confirmDelFolder:'确认删除文件夹 ',
         deleteFolderSuccess:'文件夹删除成功',
         deleteFolderFail:'删除文件夹失败',
+        treeDropdown:'目录操作',
+        refreshTree:'刷新目录',
         name:'名称',
         desc:'描述',
         created:'创建时间',
@@ -402,11 +457,17 @@
         size:'大小',
         entry:'入口',
         ops:'操作',
+        listDropdown:'脚本操作',
+        refreshList:'刷新列表',
         confirmDel:'删除脚本 ',
         saved:'已保存',
         saveFailed:'保存失败',
         test:'保存并测试',
         editTitle:'脚本编辑: ',
+        bulkDelete:'删除选中',
+        bulkDeleteConfirm:'确认删除选中的 {count} 个脚本？',
+        bulkDeleteSuccess:'已删除 {count} 个脚本',
+        bulkDeletePartial:'以下脚本删除失败：{names}',
         error:{
           folder_has_scripts:'请先移除该文件夹中的脚本',
           folder_has_children:'请先删除子文件夹',
@@ -487,6 +548,8 @@
         confirmDelFolder:'Delete folder ',
         deleteFolderSuccess:'Folder deleted',
         deleteFolderFail:'Folder deletion failed',
+        treeDropdown:'Folder Actions',
+        refreshTree:'Refresh Folders',
         name:'Name',
         desc:'Description',
         created:'Created',
@@ -494,11 +557,17 @@
         size:'Size',
         entry:'Entry',
         ops:'Actions',
+        listDropdown:'Script Actions',
+        refreshList:'Refresh Scripts',
         confirmDel:'Delete script ',
         saved:'Saved',
         saveFailed:'Save failed',
         test:'Save & Test',
         editTitle:'Edit Script: ',
+        bulkDelete:'Delete Selected',
+        bulkDeleteConfirm:'Delete {count} selected scripts?',
+        bulkDeleteSuccess:'Deleted {count} scripts',
+        bulkDeletePartial:'Failed to delete: {names}',
         error:{
           folder_has_scripts:'Remove scripts in this folder first',
           folder_has_children:'Remove subfolders first',
@@ -663,16 +732,30 @@
       const activeNode = ref({ type:'root', display: t('scripts.root'), path:'' });
       const draggingScript = ref(null);
       const dragOverKey = ref('');
+      const tableRef = ref(null);
+      const selectedScriptRows = ref([]);
       const currentPage = ref(1);
       const pageSize = ref(10);
       const pageSizeOptions = [10, 20, 50];
       const normalizedQuery = computed(()=> (q.value || '').trim().toLowerCase());
+      const selectedScriptNames = computed(()=> (selectedScriptRows.value || []).map(item=>item && item.name).filter(Boolean));
+      const selectedScriptCount = computed(()=> selectedScriptNames.value.length);
+      const hasSelectedScripts = computed(()=> selectedScriptCount.value > 0);
 
       function formatSize(size){
         if(size === null || size === undefined){ return '--'; }
         if(size >= 1024*1024){ return (size/1024/1024).toFixed(1)+' MB'; }
         if(size >= 1024){ return (size/1024).toFixed(1)+' KB'; }
         return size+' B';
+      }
+
+      function resetTableSelection(){
+        selectedScriptRows.value = [];
+        nextTick(()=>{
+          if(tableRef.value && typeof tableRef.value.clearSelection === 'function'){
+            tableRef.value.clearSelection();
+          }
+        });
       }
 
       const treeProps = { children:'children', label:'display' };
@@ -748,9 +831,6 @@
         return [root];
       });
 
-      const totalScripts = computed(()=>Array.isArray(scripts.value) ? scripts.value.length : 0);
-      const totalFolders = computed(()=>Array.isArray(folders.value) ? folders.value.length : 0);
-
       function normalizeUpdatedValue(input){
         if(!input){ return ''; }
         if(typeof input === 'string'){ return input; }
@@ -763,38 +843,6 @@
         }
         return String(input);
       }
-
-      const latestUpdated = computed(()=>{
-        if(!Array.isArray(scripts.value) || !scripts.value.length){ return '--'; }
-        const usable = scripts.value
-          .map(item=>{
-            const raw = item.updated_at ?? item.updated_at_fmt ?? '';
-            const updated = normalizeUpdatedValue(raw);
-            let stamp = NaN;
-            if(raw instanceof Date && !Number.isNaN(raw.getTime())){
-              stamp = raw.getTime();
-            }else if(typeof raw === 'number' && Number.isFinite(raw)){
-              stamp = raw;
-            }else if(updated){
-              const parsed = Date.parse(updated);
-              stamp = Number.isNaN(parsed) ? NaN : parsed;
-            }
-            return { updated, stamp };
-          })
-          .filter(item=>item.updated || !Number.isNaN(item.stamp));
-        if(!usable.length){ return '--'; }
-        usable.sort((a, b)=>{
-          const aValid = !Number.isNaN(a.stamp);
-          const bValid = !Number.isNaN(b.stamp);
-          if(aValid && bValid){ return b.stamp - a.stamp; }
-          if(bValid){ return 1; }
-          if(aValid){ return -1; }
-          const bText = typeof b.updated === 'string' ? b.updated : String(b.updated || '');
-          const aText = typeof a.updated === 'string' ? a.updated : String(a.updated || '');
-          return bText.localeCompare(aText);
-        });
-        return usable[0].updated || '--';
-      });
 
       const visibleScripts = computed(()=>{
         if(!Array.isArray(scripts.value)){ return []; }
@@ -992,6 +1040,7 @@
         }finally{
           loading.value = false;
           syncCurrentSelection();
+          resetTableSelection();
         }
       }
 
@@ -1258,6 +1307,76 @@
         currentPage.value = 1;
       }
 
+      function handleTreeCommand(command){
+        const folderPath = currentFolder.value.path || '';
+        if(command === 'new-folder'){
+          createFolder(folderPath);
+          return;
+        }
+        if(command === 'rename-folder'){
+          if(!folderPath){
+            Alert(t('scripts.rootRenameBlocked'),'warning');
+            return;
+          }
+          renameFolder(folderPath);
+          return;
+        }
+        if(command === 'delete-folder'){
+          if(!folderPath){
+            Alert(t('scripts.rootDeleteBlocked'),'warning');
+            return;
+          }
+          deleteFolder(folderPath);
+          return;
+        }
+        if(command === 'refresh-tree'){
+          load();
+        }
+      }
+
+      function handleListCommand(command){
+        if(command === 'new-script'){
+          add(currentFolder.value.path || '');
+          return;
+        }
+        if(command === 'refresh-list'){
+          load();
+        }
+      }
+
+      function handleSelectionChange(rows){
+        selectedScriptRows.value = Array.isArray(rows) ? rows : [];
+      }
+
+      async function deleteSelectedScripts(){
+        const names = selectedScriptNames.value;
+        if(!names.length){
+          return;
+        }
+        const confirmText = (t('scripts.bulkDeleteConfirm') || 'Delete selected scripts?').replace('{count}', String(names.length));
+        try{
+          await Confirm(confirmText);
+        }catch(_){
+          return;
+        }
+        const failed = [];
+        await Promise.all(names.map(async (name)=>{
+          const resp = await apiFetch('/api/scripts/'+encodeURIComponent(name), {method:'DELETE'});
+          if(resp.status !== 200){
+            failed.push(name);
+          }
+        }));
+        if(failed.length){
+          const failMsg = (t('scripts.bulkDeletePartial') || 'Failed to delete: {names}').replace('{names}', failed.join(', '));
+          Alert(failMsg,'error');
+        }else{
+          const successMsg = (t('scripts.bulkDeleteSuccess') || 'Deleted {count} scripts').replace('{count}', String(names.length));
+          Alert(successMsg,'success');
+        }
+        resetTableSelection();
+        await load();
+      }
+
       async function deleteScript(name){
         try{
           await Confirm(t('scripts.confirmDel')+name+' ?');
@@ -1293,10 +1412,12 @@
       onMounted(load);
       watch(q, ()=>{
         currentPage.value = 1;
+        resetTableSelection();
         load();
       });
       watch(selectedFolderPath, ()=>{
         currentPage.value = 1;
+        resetTableSelection();
       });
       watch([visibleScripts, pageSize], ([list, size])=>{
         const total = Array.isArray(list) ? list.length : 0;
@@ -1322,10 +1443,8 @@
         treeNodes,
         treeProps,
         treeRef,
+        tableRef,
         isEmpty,
-        totalScripts,
-        totalFolders,
-        latestUpdated,
         currentFolder,
         breadcrumbSegments,
         visibleScripts,
@@ -1333,12 +1452,16 @@
         currentPage,
         pageSize,
         pageSizeOptions,
+        selectedScriptCount,
+        hasSelectedScripts,
+        load,
         add,
         createFolder,
         renameFolder,
         deleteFolder,
         editScript,
         deleteScript,
+        deleteSelectedScripts,
         onCurrentChange,
         dragOverKey,
         onScriptDragStart,
@@ -1349,7 +1472,10 @@
         isTreeNodeMatched,
         highlightMatch,
         handlePageChange,
-        handlePageSizeChange
+        handlePageSizeChange,
+        handleTreeCommand,
+        handleListCommand,
+        handleSelectionChange
         };
       },
     template: `
@@ -1359,22 +1485,6 @@
             <div class="scripts-view__heading">
               <h2 class="scripts-view__title">{{ t('scripts.title') }}</h2>
               <p class="scripts-view__subtitle">集中管理脚本与文件夹，支持拖拽移动与快速编辑。</p>
-            </div>
-          </div>
-          <div class="scripts-view__header-bottom">
-            <div class="scripts-view__metrics">
-              <div class="scripts-view__metric-item">
-                <span class="scripts-view__metric-label">脚本总数</span>
-                <span class="scripts-view__metric-value">{{ totalScripts }}</span>
-              </div>
-              <div class="scripts-view__metric-item">
-                <span class="scripts-view__metric-label">文件夹</span>
-                <span class="scripts-view__metric-value">{{ totalFolders }}</span>
-              </div>
-              <div class="scripts-view__metric-item">
-                <span class="scripts-view__metric-label">最近更新</span>
-                <span class="scripts-view__metric-value">{{ latestUpdated }}</span>
-              </div>
             </div>
             <el-input
               v-model.trim="q"
@@ -1392,67 +1502,67 @@
                 <div class="scripts-view__panel-header scripts-view__panel-header--tree">
                   <span class="scripts-view__panel-title">目录结构</span>
                   <div class="scripts-view__panel-actions">
-                    <el-button
-                      size="small"
-                      type="primary"
-                      plain
-                      @click="createFolder(currentFolder.path || '')">{{ t('scripts.addFolder') }}</el-button>
-                    <el-button
-                      size="small"
-                      type="warning"
-                      plain
-                      :disabled="!currentFolder.path || loading"
-                      @click="renameFolder(currentFolder.path)">{{ t('scripts.renameFolder') }}</el-button>
-                    <el-button
-                      size="small"
-                      type="danger"
-                      plain
-                      :disabled="!currentFolder.path || loading"
-                      @click="deleteFolder(currentFolder.path)">{{ t('scripts.deleteFolder') }}</el-button>
+                    <el-dropdown
+                      trigger="click"
+                      @command="handleTreeCommand">
+                      <el-button size="small" plain>
+                        {{ t('scripts.treeDropdown') }}<i class="el-icon-arrow-down el-icon--right"></i>
+                      </el-button>
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item command="new-folder">{{ t('scripts.addFolder') }}</el-dropdown-item>
+                          <el-dropdown-item command="rename-folder">{{ t('scripts.renameFolder') }}</el-dropdown-item>
+                          <el-dropdown-item command="delete-folder">{{ t('scripts.deleteFolder') }}</el-dropdown-item>
+                          <el-dropdown-item divided command="refresh-tree">{{ t('scripts.refreshTree') }}</el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
                   </div>
                 </div>
               </template>
-              <el-alert v-if="err" :title="err" type="error" show-icon class="scripts-view__alert"/>
-              <el-skeleton v-if="loading" animated :rows="6"/>
-              <template v-else>
-                <el-scrollbar
-                  class="scripts-view__tree-scroll"
-                  wrap-style="overflow-x: auto;"
-                  view-style="display:inline-block; min-width:100%; padding-bottom:6px;">
-                  <el-tree
-                    ref="treeRef"
-                    :data="treeNodes"
-                    :props="treeProps"
-                    node-key="key"
-                    highlight-current
-                    default-expand-all
-                    :expand-on-click-node="false"
-                    @current-change="onCurrentChange">
-                    <template #default="{ data }">
-                      <div
-                        :class="[
-                          'scripts-tree__node',
-                          'scripts-tree__node--'+data.type,
-                          dragOverKey === (data.key || (data.type === 'root' ? 'root' : '')) ? 'scripts-tree__node--dragover' : ''
-                        ]"
-                        @dragover.prevent="onFolderDragOver($event, data)"
-                        @dragenter.prevent="onFolderDragOver($event, data)"
-                        @dragleave="onFolderDragLeave($event, data)"
-                        @drop="onFolderDrop($event, data)">
-                        <div class="scripts-tree__info">
-                          <span
-                            class="scripts-tree__label"
-                            :class="isTreeNodeMatched(data) ? 'scripts-tree__label--match' : ''">{{ data.display }}</span>
+              <div class="scripts-view__tree-body">
+                <el-alert v-if="err" :title="err" type="error" show-icon class="scripts-view__alert"/>
+                <el-skeleton v-if="loading" animated :rows="6"/>
+                <template v-else>
+                  <el-scrollbar
+                    class="scripts-view__tree-scroll"
+                    wrap-style="overflow-x: auto;"
+                    view-style="display:inline-block; min-width:100%; padding-bottom:6px;">
+                    <el-tree
+                      ref="treeRef"
+                      :data="treeNodes"
+                      :props="treeProps"
+                      node-key="key"
+                      highlight-current
+                      default-expand-all
+                      :expand-on-click-node="false"
+                      @current-change="onCurrentChange">
+                      <template #default="{ data }">
+                        <div
+                          :class="[
+                            'scripts-tree__node',
+                            'scripts-tree__node--'+data.type,
+                            dragOverKey === (data.key || (data.type === 'root' ? 'root' : '')) ? 'scripts-tree__node--dragover' : ''
+                          ]"
+                          @dragover.prevent="onFolderDragOver($event, data)"
+                          @dragenter.prevent="onFolderDragOver($event, data)"
+                          @dragleave="onFolderDragLeave($event, data)"
+                          @drop="onFolderDrop($event, data)">
+                          <div class="scripts-tree__info">
+                            <span
+                              class="scripts-tree__label"
+                              :class="isTreeNodeMatched(data) ? 'scripts-tree__label--match' : ''">{{ data.display }}</span>
+                          </div>
                         </div>
-                      </div>
-                    </template>
-                  </el-tree>
-                </el-scrollbar>
-                <el-empty
-                  v-if="isEmpty"
-                  class="scripts-view__empty-tip"
-                  :description="t('common.none')"/>
-              </template>
+                      </template>
+                    </el-tree>
+                  </el-scrollbar>
+                  <el-empty
+                    v-if="isEmpty"
+                    class="scripts-view__empty-tip"
+                    :description="t('common.none')"/>
+                </template>
+              </div>
             </el-card>
           </el-col>
           <el-col :xs="24" :sm="24" :md="16" :lg="17" :xl="18">
@@ -1464,7 +1574,25 @@
                     <span class="scripts-view__panel-sub">{{ currentFolder.display }} · {{ currentFolder.scriptCount }} 个脚本</span>
                   </div>
                   <div class="scripts-view__header-actions">
-                    <el-button size="small" type="primary" @click="add(currentFolder.path || '')">{{ t('scripts.add') }}</el-button>
+                    <el-button
+                      size="small"
+                      type="danger"
+                      plain
+                      :disabled="!hasSelectedScripts"
+                      @click="deleteSelectedScripts">
+                      {{ t('scripts.bulkDelete') }}
+                    </el-button>
+                    <el-dropdown trigger="click" @command="handleListCommand">
+                      <el-button size="small" type="primary">
+                        {{ t('scripts.listDropdown') }}<i class="el-icon-arrow-down el-icon--right"></i>
+                      </el-button>
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item command="new-script">{{ t('scripts.add') }}</el-dropdown-item>
+                          <el-dropdown-item divided command="refresh-list">{{ t('scripts.refreshList') }}</el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
                   </div>
                 </div>
               </template>
@@ -1477,38 +1605,44 @@
                   v-if="!visibleScripts.length"
                   class="scripts-view__empty-tip"
                   description="当前目录暂无脚本"/>
-                <el-table
-                  v-else
-                  :data="pagedScripts"
-                  size="small"
-                  class="scripts-view__table"
-                  :header-row-class-name="()=>'scripts-view__table-header'">
-                  <el-table-column :label="t('scripts.name')" min-width="160">
-                    <template #default="{ row }">
-                      <div
-                        class="scripts-list__primary scripts-list__draggable"
-                        draggable="true"
-                        @dragstart="onScriptDragStart($event, row)"
-                        @dragend="onScriptDragEnd">
-                        <span class="scripts-list__name" :title="row.name" v-html="highlightMatch(row.label)"></span>
-                      </div>
-                    </template>
-                  </el-table-column>
-                  <el-table-column :label="t('scripts.desc')" min-width="200">
-                    <template #default="{ row }">
-                      <span
-                        class="scripts-list__desc-text"
-                        v-html="highlightMatch(row.description || t('common.none'))">
-                      </span>
-                    </template>
-                  </el-table-column>
-                  <el-table-column :label="t('scripts.ops')" min-width="140" align="right">
-                    <template #default="{ row }">
-                      <el-button size="small" type="primary" text @click="editScript(row.name)">{{ t('common.edit') }}</el-button>
-                      <el-button size="small" type="danger" text @click="deleteScript(row.name)">{{ t('common.delete') }}</el-button>
-                    </template>
-                  </el-table-column>
-                </el-table>
+                <div v-else class="scripts-view__table-wrapper">
+                  <el-table
+                    ref="tableRef"
+                    :data="pagedScripts"
+                    size="small"
+                    class="scripts-view__table"
+                    row-key="name"
+                    :reserve-selection="true"
+                    :header-row-class-name="()=>'scripts-view__table-header'"
+                    @selection-change="handleSelectionChange">
+                    <el-table-column type="selection" width="48" align="center"></el-table-column>
+                    <el-table-column :label="t('scripts.name')" min-width="160">
+                      <template #default="{ row }">
+                        <div
+                          class="scripts-list__primary scripts-list__draggable"
+                          draggable="true"
+                          @dragstart="onScriptDragStart($event, row)"
+                          @dragend="onScriptDragEnd">
+                          <span class="scripts-list__name" :title="row.name" v-html="highlightMatch(row.label)"></span>
+                        </div>
+                      </template>
+                    </el-table-column>
+                    <el-table-column :label="t('scripts.desc')" min-width="200">
+                      <template #default="{ row }">
+                        <span
+                          class="scripts-list__desc-text"
+                          v-html="highlightMatch(row.description || t('common.none'))">
+                        </span>
+                      </template>
+                    </el-table-column>
+                    <el-table-column :label="t('scripts.ops')" min-width="140" align="right">
+                      <template #default="{ row }">
+                        <el-button size="small" type="primary" text @click="editScript(row.name)">{{ t('common.edit') }}</el-button>
+                        <el-button size="small" type="danger" text @click="deleteScript(row.name)">{{ t('common.delete') }}</el-button>
+                      </template>
+                    </el-table-column>
+                  </el-table>
+                </div>
                 <div
                   v-if="visibleScripts.length"
                   class="scripts-view__pagination">
