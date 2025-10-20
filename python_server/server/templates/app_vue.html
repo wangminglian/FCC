@@ -198,6 +198,10 @@
         background: var(--scripts-view-soft);
         box-shadow: inset 0 0 0 1px rgba(79, 70, 229, 0.15);
       }
+      .scripts-tree__node--dragover {
+        background: rgba(79, 70, 229, 0.14);
+        box-shadow: inset 0 0 0 1px rgba(79, 70, 229, 0.35);
+      }
       .scripts-tree__node--folder .scripts-tree__label,
       .scripts-tree__node--root .scripts-tree__label {
         font-weight: 600;
@@ -258,6 +262,13 @@
         flex-direction: column;
         gap: 6px;
       }
+      .scripts-list__draggable {
+        cursor: grab;
+        user-select: none;
+      }
+      .scripts-list__draggable:active {
+        cursor: grabbing;
+      }
       .scripts-list__title {
         display: flex;
         flex-direction: column;
@@ -283,6 +294,12 @@
         margin: 0;
         font-size: 12px;
         color: var(--scripts-view-muted);
+      }
+      .scripts-list__desc-text {
+        display: inline-block;
+        max-width: 100%;
+        color: var(--scripts-view-muted);
+        line-height: 1.5;
       }
       .scripts-view__detail-title {
         margin: 0;
@@ -619,6 +636,8 @@
       const selectedFolderPath = ref('');
       const currentNodeKey = ref('root');
       const activeNode = ref({ type:'root', display: t('scripts.root'), path:'' });
+      const draggingScript = ref(null);
+      const dragOverKey = ref('');
 
       function formatSize(size){
         if(size === null || size === undefined){ return '--'; }
@@ -753,7 +772,13 @@
         const targetFolder = selectedFolderPath.value || '';
         const list = scripts.value.slice().filter(item=>{
           const folderPath = (item.folder || '').trim();
-          return targetFolder ? folderPath === targetFolder : true;
+          if(!targetFolder){
+            return true;
+          }
+          if(folderPath === targetFolder){
+            return true;
+          }
+          return folderPath.startsWith(targetFolder.endsWith('/') ? targetFolder : (targetFolder + '/'));
         });
         const decorated = list.map(item=>{
           const label = (item.name || '').split('/').pop() || (item.name || '');
@@ -1017,59 +1042,43 @@
         navTo('script-edit', {name});
       }
 
-      async function moveScriptToRoot(name){
-        const target = (name || '').trim();
-        if(!target){
+      function dragCleanup(){
+        draggingScript.value = null;
+        dragOverKey.value = '';
+      }
+
+      async function moveScriptToFolder(script, folderPath, folderNode){
+        const sourceName = (script && script.name ? script.name : '').trim();
+        if(!sourceName){
+          dragCleanup();
           return;
         }
-        const base = target.split('/').filter(Boolean).pop() || target;
-        let nextName = base;
-        try{
-          const { value } = await ElementPlus.ElMessageBox.prompt(
-            t('scripts.moveToRootPrompt'),
-            t('scripts.moveToRoot'),
-            {
-              confirmButtonText: t('common.ok'),
-              cancelButtonText: t('common.cancel'),
-              inputValue: base,
-              inputPlaceholder: t('scripts.moveToRootPlaceholder'),
-              inputValidator: (val)=>{
-                const cleaned = (val || '').trim();
-                if(!cleaned){
-                  return t('scripts.scriptNameRequired');
-                }
-                if(/[\\/]/.test(cleaned)){
-                  return t('scripts.invalidScriptName');
-                }
-                return true;
-              }
-            }
-          );
-          nextName = (value || '').trim();
-        }catch(_){
+        const targetFolder = (folderPath || '').trim();
+        const currentFolder = (script && script.folder ? script.folder : '').trim();
+        if(currentFolder === targetFolder){
+          dragCleanup();
           return;
         }
-        let sanitized = nextName.replace(/\\/g, '').trim();
-        if(!sanitized){
-          Alert(t('scripts.scriptNameRequired'),'warning');
-          return;
-        }
-        if(sanitized.includes('/')){
-          Alert(t('scripts.invalidScriptName'),'warning');
-          return;
-        }
-        if(!sanitized.endsWith('.py')){
-          sanitized = sanitized + '.py';
-        }
-        const resp = await apiFetch('/api/scripts/'+encodeURIComponent(target), {
+        const baseName = sourceName.split('/').filter(Boolean).pop() || sourceName;
+        const nextName = targetFolder ? `${targetFolder}/${baseName}` : baseName;
+        const resp = await apiFetch('/api/scripts/'+encodeURIComponent(sourceName), {
           method:'PUT',
-          body: JSON.stringify({ new_name: sanitized })
+          body: JSON.stringify({ new_name: nextName })
         });
         if(resp.status===200){
           Alert(t('scripts.moveSuccess'),'success');
-          selectedFolderPath.value = '';
-          currentNodeKey.value = 'root';
+          selectedFolderPath.value = targetFolder;
+          const key = folderNode?.key || (targetFolder ? ('folder:'+targetFolder) : 'root');
+          currentNodeKey.value = key;
+          activeNode.value = folderNode
+            ? { ...folderNode, key }
+            : (targetFolder
+              ? { type:'folder', display: targetFolder.split('/').pop() || targetFolder, path: targetFolder, key }
+              : { type:'root', display: t('scripts.root'), path:'', key });
           await load();
+          nextTick(()=>{
+            treeRef.value?.setCurrentKey(key);
+          });
         }else{
           const code = resp.json?.message;
           const translated = code ? t('scripts.error.'+code) : '';
@@ -1078,6 +1087,66 @@
             : (t('scripts.moveFail') + (code ? ` (${code})` : ''));
           Alert(msg,'error');
         }
+        dragCleanup();
+      }
+
+      function onScriptDragStart(evt, script){
+        if(!script){
+          return;
+        }
+        draggingScript.value = script;
+        dragOverKey.value = '';
+        if(evt && evt.dataTransfer){
+          evt.dataTransfer.effectAllowed = 'move';
+          try{
+            evt.dataTransfer.setData('text/plain', script.name || '');
+          }catch(_){
+          }
+        }
+      }
+
+      function onScriptDragEnd(){
+        dragCleanup();
+      }
+
+      function onFolderDragOver(evt, data){
+        if(!draggingScript.value){
+          return;
+        }
+        if(!data || (data.type !== 'folder' && data.type !== 'root')){
+          return;
+        }
+        evt.preventDefault();
+        if(evt.dataTransfer){
+          evt.dataTransfer.dropEffect = 'move';
+        }
+        const key = data.key || (data.type === 'root' ? 'root' : '');
+        dragOverKey.value = key;
+      }
+
+      function onFolderDragLeave(evt, data){
+        if(!data){
+          return;
+        }
+        if(evt && evt.currentTarget && evt.relatedTarget && evt.currentTarget.contains(evt.relatedTarget)){
+          return;
+        }
+        const key = data.key || (data.type === 'root' ? 'root' : '');
+        if(dragOverKey.value === key){
+          dragOverKey.value = '';
+        }
+      }
+
+      async function onFolderDrop(evt, data){
+        if(!draggingScript.value){
+          return;
+        }
+        if(!data || (data.type !== 'folder' && data.type !== 'root')){
+          return;
+        }
+        evt.preventDefault();
+        const targetFolder = data.type === 'folder' ? (data.path || '') : '';
+        await moveScriptToFolder(draggingScript.value, targetFolder, data);
       }
 
       async function deleteScript(name){
@@ -1135,9 +1204,14 @@
         renameFolder,
         deleteFolder,
         editScript,
-        moveScriptToRoot,
         deleteScript,
-        onCurrentChange
+        onCurrentChange,
+        dragOverKey,
+        onScriptDragStart,
+        onScriptDragEnd,
+        onFolderDragOver,
+        onFolderDragLeave,
+        onFolderDrop
         };
       },
     template: `
@@ -1217,7 +1291,16 @@
                     :expand-on-click-node="false"
                     @current-change="onCurrentChange">
                     <template #default="{ data }">
-                      <div :class="['scripts-tree__node', 'scripts-tree__node--'+data.type]">
+                      <div
+                        :class="[
+                          'scripts-tree__node',
+                          'scripts-tree__node--'+data.type,
+                          dragOverKey === (data.key || (data.type === 'root' ? 'root' : '')) ? 'scripts-tree__node--dragover' : ''
+                        ]"
+                        @dragover.prevent="onFolderDragOver($event, data)"
+                        @dragenter.prevent="onFolderDragOver($event, data)"
+                        @dragleave="onFolderDragLeave($event, data)"
+                        @drop="onFolderDrop($event, data)">
                         <div class="scripts-tree__info">
                           <span class="scripts-tree__label">{{ data.display }}</span>
                         </div>
@@ -1260,36 +1343,32 @@
                   size="small"
                   class="scripts-view__table"
                   :header-row-class-name="()=>'scripts-view__table-header'">
-                  <el-table-column label="脚本" min-width="260">
+                  <el-table-column :label="t('scripts.name')" min-width="220">
                     <template #default="{ row }">
-                      <div class="scripts-list__primary">
-                        <div class="scripts-list__title">
-                          <span class="scripts-list__name">{{ row.label }}</span>
-                          <span class="scripts-list__path">{{ row.name }}</span>
-                        </div>
-                        <p class="scripts-list__desc">{{ row.description || '暂无描述' }}</p>
+                      <div
+                        class="scripts-list__primary scripts-list__draggable"
+                        draggable="true"
+                        @dragstart="onScriptDragStart($event, row)"
+                        @dragend="onScriptDragEnd">
+                        <span class="scripts-list__name" :title="row.name">{{ row.label }}</span>
                       </div>
                     </template>
                   </el-table-column>
-                  <el-table-column :label="t('scripts.updated')" min-width="140">
+                  <el-table-column :label="t('scripts.desc')" min-width="260">
+                    <template #default="{ row }">
+                      <span class="scripts-list__desc-text">
+                        {{ row.description || t('common.none') }}
+                      </span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column :label="t('scripts.updated')" min-width="160">
                     <template #default="{ row }">
                       <span>{{ row.updated_text }}</span>
                     </template>
                   </el-table-column>
-                  <el-table-column :label="t('scripts.entry')" min-width="140">
-                    <template #default="{ row }">
-                      <span>{{ row.entry || '--' }}</span>
-                    </template>
-                  </el-table-column>
-                  <el-table-column :label="t('scripts.size')" min-width="100">
-                    <template #default="{ row }">
-                      <span>{{ row.size_fmt }}</span>
-                    </template>
-                  </el-table-column>
-                  <el-table-column :label="t('scripts.ops')" min-width="220" align="right">
+                  <el-table-column :label="t('scripts.ops')" min-width="160" align="right">
                     <template #default="{ row }">
                       <el-button size="small" type="primary" text @click="editScript(row.name)">{{ t('common.edit') }}</el-button>
-                      <el-button size="small" text type="warning" @click="moveScriptToRoot(row.name)">{{ t('scripts.moveToRoot') }}</el-button>
                       <el-button size="small" type="danger" text @click="deleteScript(row.name)">{{ t('common.delete') }}</el-button>
                     </template>
                   </el-table-column>
@@ -2195,8 +2274,3 @@
 </script>
 {% endraw %}
 {% endblock %}
-
-
-
-
-
