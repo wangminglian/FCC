@@ -211,6 +211,14 @@
         font-size: 14px;
         white-space: nowrap;
       }
+      .scripts-tree__label--match {
+        color: #d93025;
+        font-weight: 600;
+      }
+      .scripts-highlight {
+        color: #d93025;
+        font-weight: 600;
+      }
       .scripts-tree__info {
         display: flex;
         align-items: center;
@@ -252,10 +260,25 @@
         --el-table-header-bg-color: #f5f7ff;
         border-radius: 12px;
         overflow: hidden;
+        width: 100%;
+      }
+      .scripts-view__table .el-table__header,
+      .scripts-view__table .el-table__body {
+        table-layout: fixed;
+        width: 100%;
+      }
+      .scripts-view__pagination {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 12px;
       }
       .scripts-view__table-header .cell {
         font-weight: 600;
         color: var(--scripts-view-text);
+      }
+      .scripts-view__table .cell {
+        white-space: normal !important;
+        word-break: break-word;
       }
       .scripts-list__primary {
         display: flex;
@@ -284,6 +307,7 @@
       .scripts-list__name {
         font-weight: 600;
         color: var(--scripts-view-text);
+        word-break: break-word;
       }
       .scripts-list__path {
         font-size: 12px;
@@ -300,6 +324,7 @@
         max-width: 100%;
         color: var(--scripts-view-muted);
         line-height: 1.5;
+        word-break: break-word;
       }
       .scripts-view__detail-title {
         margin: 0;
@@ -638,6 +663,10 @@
       const activeNode = ref({ type:'root', display: t('scripts.root'), path:'' });
       const draggingScript = ref(null);
       const dragOverKey = ref('');
+      const currentPage = ref(1);
+      const pageSize = ref(10);
+      const pageSizeOptions = [10, 20, 50];
+      const normalizedQuery = computed(()=> (q.value || '').trim().toLowerCase());
 
       function formatSize(size){
         if(size === null || size === undefined){ return '--'; }
@@ -812,6 +841,77 @@
         });
         return decorated;
       });
+
+      const pagedScripts = computed(()=>{
+        const list = visibleScripts.value;
+        const size = pageSize.value || (Array.isArray(list) && list.length ? list.length : 1);
+        const page = currentPage.value || 1;
+        if(!Array.isArray(list) || !list.length){
+          return [];
+        }
+        const start = (page - 1) * size;
+        return list.slice(start, start + size);
+      });
+
+      const matchedScriptParents = computed(()=>{
+        const keyword = normalizedQuery.value;
+        const set = new Set();
+        if(!keyword || !Array.isArray(scripts.value)){
+          return set;
+        }
+        for(const item of scripts.value){
+          if(!item){
+            continue;
+          }
+          const nameText = (item.name || '').toString().toLowerCase();
+          const descText = (item.description || '').toString().toLowerCase();
+          if(nameText.includes(keyword) || descText.includes(keyword)){
+            const parent = (item.folder || '').trim();
+            set.add(parent);
+          }
+        }
+        return set;
+      });
+
+      function isTreeNodeMatched(node){
+        if(!node){
+          return false;
+        }
+        const path = node.type === 'root' ? '' : (node.path || '');
+        if(matchedScriptParents.value.has(path)){
+          return true;
+        }
+        const keyword = normalizedQuery.value;
+        if(!keyword){
+          return false;
+        }
+        const text = ((node.display || node.label || '') + '').toLowerCase();
+        return text.includes(keyword);
+      }
+
+      function escapeHtml(text){
+        return text
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function highlightMatch(text){
+        const raw = text === null || text === undefined ? '' : String(text);
+        const safe = escapeHtml(raw);
+        const keyword = normalizedQuery.value;
+        if(!keyword){
+          return safe;
+        }
+        const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if(!escaped){
+          return safe;
+        }
+        const reg = new RegExp(`(${escaped})`, 'gi');
+        return safe.replace(reg, '<span class="scripts-highlight">$1</span>');
+      }
 
       const currentFolder = computed(()=>{
         const path = selectedFolderPath.value || '';
@@ -1149,6 +1249,15 @@
         await moveScriptToFolder(draggingScript.value, targetFolder, data);
       }
 
+      function handlePageChange(page){
+        currentPage.value = page || 1;
+      }
+
+      function handlePageSizeChange(size){
+        pageSize.value = size || 10;
+        currentPage.value = 1;
+      }
+
       async function deleteScript(name){
         try{
           await Confirm(t('scripts.confirmDel')+name+' ?');
@@ -1182,7 +1291,28 @@
       }
 
       onMounted(load);
-      watch(q, ()=>{ load(); });
+      watch(q, ()=>{
+        currentPage.value = 1;
+        load();
+      });
+      watch(selectedFolderPath, ()=>{
+        currentPage.value = 1;
+      });
+      watch([visibleScripts, pageSize], ([list, size])=>{
+        const total = Array.isArray(list) ? list.length : 0;
+        const sizeVal = size || (total || 1);
+        if(!total){
+          currentPage.value = 1;
+          return;
+        }
+        const maxPage = Math.max(1, Math.ceil(total / sizeVal));
+        if(currentPage.value > maxPage){
+          currentPage.value = maxPage;
+        }
+        if(currentPage.value < 1){
+          currentPage.value = 1;
+        }
+      }, { immediate: true });
 
       return {
         t,
@@ -1199,6 +1329,10 @@
         currentFolder,
         breadcrumbSegments,
         visibleScripts,
+        pagedScripts,
+        currentPage,
+        pageSize,
+        pageSizeOptions,
         add,
         createFolder,
         renameFolder,
@@ -1211,7 +1345,11 @@
         onScriptDragEnd,
         onFolderDragOver,
         onFolderDragLeave,
-        onFolderDrop
+        onFolderDrop,
+        isTreeNodeMatched,
+        highlightMatch,
+        handlePageChange,
+        handlePageSizeChange
         };
       },
     template: `
@@ -1302,7 +1440,9 @@
                         @dragleave="onFolderDragLeave($event, data)"
                         @drop="onFolderDrop($event, data)">
                         <div class="scripts-tree__info">
-                          <span class="scripts-tree__label">{{ data.display }}</span>
+                          <span
+                            class="scripts-tree__label"
+                            :class="isTreeNodeMatched(data) ? 'scripts-tree__label--match' : ''">{{ data.display }}</span>
                         </div>
                       </div>
                     </template>
@@ -1339,40 +1479,49 @@
                   description="当前目录暂无脚本"/>
                 <el-table
                   v-else
-                  :data="visibleScripts"
+                  :data="pagedScripts"
                   size="small"
                   class="scripts-view__table"
                   :header-row-class-name="()=>'scripts-view__table-header'">
-                  <el-table-column :label="t('scripts.name')" min-width="220">
+                  <el-table-column :label="t('scripts.name')" min-width="160">
                     <template #default="{ row }">
                       <div
                         class="scripts-list__primary scripts-list__draggable"
                         draggable="true"
                         @dragstart="onScriptDragStart($event, row)"
                         @dragend="onScriptDragEnd">
-                        <span class="scripts-list__name" :title="row.name">{{ row.label }}</span>
+                        <span class="scripts-list__name" :title="row.name" v-html="highlightMatch(row.label)"></span>
                       </div>
                     </template>
                   </el-table-column>
-                  <el-table-column :label="t('scripts.desc')" min-width="260">
+                  <el-table-column :label="t('scripts.desc')" min-width="200">
                     <template #default="{ row }">
-                      <span class="scripts-list__desc-text">
-                        {{ row.description || t('common.none') }}
+                      <span
+                        class="scripts-list__desc-text"
+                        v-html="highlightMatch(row.description || t('common.none'))">
                       </span>
                     </template>
                   </el-table-column>
-                  <el-table-column :label="t('scripts.updated')" min-width="160">
-                    <template #default="{ row }">
-                      <span>{{ row.updated_text }}</span>
-                    </template>
-                  </el-table-column>
-                  <el-table-column :label="t('scripts.ops')" min-width="160" align="right">
+                  <el-table-column :label="t('scripts.ops')" min-width="140" align="right">
                     <template #default="{ row }">
                       <el-button size="small" type="primary" text @click="editScript(row.name)">{{ t('common.edit') }}</el-button>
                       <el-button size="small" type="danger" text @click="deleteScript(row.name)">{{ t('common.delete') }}</el-button>
                     </template>
                   </el-table-column>
                 </el-table>
+                <div
+                  v-if="visibleScripts.length"
+                  class="scripts-view__pagination">
+                  <el-pagination
+                    background
+                    layout="total, sizes, prev, pager, next, jumper"
+                    :current-page="currentPage"
+                    :page-size="pageSize"
+                    :page-sizes="pageSizeOptions"
+                    :total="visibleScripts.length"
+                    @size-change="handlePageSizeChange"
+                    @current-change="handlePageChange"/>
+                </div>
               </div>
             </el-card>
           </el-col>
