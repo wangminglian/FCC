@@ -849,13 +849,7 @@
         const targetFolder = selectedFolderPath.value || '';
         const list = scripts.value.slice().filter(item=>{
           const folderPath = (item.folder || '').trim();
-          if(!targetFolder){
-            return true;
-          }
-          if(folderPath === targetFolder){
-            return true;
-          }
-          return folderPath.startsWith(targetFolder.endsWith('/') ? targetFolder : (targetFolder + '/'));
+          return folderPath === targetFolder;
         });
         const decorated = list.map(item=>{
           const label = (item.name || '').split('/').pop() || (item.name || '');
