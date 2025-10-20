@@ -34,8 +34,14 @@ class RouteManager:
         def handler(**kwargs):
             req_id = gen_request_id()
             body = request.get_json(silent=True) or {}
-            params = body.get("params") if isinstance(body, dict) else None
-            if params is None:
+            if isinstance(body, dict):
+                # 优先读取标准结构中的 params 字段，其次兼容直接把业务字段放在根节点的旧数据
+                raw_params = body.get("params")
+                if isinstance(raw_params, dict):
+                    params = raw_params
+                else:
+                    params = {k: v for k, v in body.items() if k != "params"}
+            else:
                 params = {}
             # Refresh route record
             routes = self.storage.list_routes()

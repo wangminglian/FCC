@@ -13,6 +13,309 @@
 (function(){
   const { createApp, reactive, ref, onMounted, watch, computed, nextTick } = Vue;
 
+  // 注入脚本管理界面定制样式
+  const styleId = 'pysv-scripts-view-style';
+  if(!document.getElementById(styleId)){
+    const styleEl = document.createElement('style');
+    styleEl.id = styleId;
+    styleEl.textContent = `
+      :root {
+        --scripts-view-primary: #4f46e5;
+        --scripts-view-text: #1f2937;
+        --scripts-view-muted: #6b7280;
+        --scripts-view-surface: #ffffff;
+        --scripts-view-soft: rgba(79, 70, 229, 0.08);
+      }
+      .scripts-view {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        padding: 24px;
+        background: linear-gradient(135deg, #f8faff 0%, #eef2ff 100%);
+        border-radius: 16px;
+      }
+      .scripts-view__header {
+        background: var(--scripts-view-surface);
+        border-radius: 14px;
+        padding: 20px 24px;
+        box-shadow: 0 18px 36px rgba(15, 23, 42, 0.08);
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+      .scripts-view__header-top {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      @media (min-width: 768px) {
+        .scripts-view__header-top {
+          flex-direction: row;
+          justify-content: space-between;
+          align-items: center;
+        }
+        folderStats.set('', Array.isArray(scripts.value) ? scripts.value.length : 0);
+      }
+      .scripts-view__heading {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .scripts-view__title {
+        margin: 0;
+        font-size: 24px;
+        font-weight: 700;
+        color: var(--scripts-view-text);
+      }
+      .scripts-view__subtitle {
+        margin: 0;
+        font-size: 14px;
+        color: var(--scripts-view-muted);
+      }
+      .scripts-view__header-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      .scripts-view__header-bottom {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      @media (min-width: 768px) {
+        .scripts-view__header-bottom {
+          flex-direction: row;
+          justify-content: space-between;
+          align-items: center;
+        }
+      }
+      .scripts-view__metrics {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: center;
+      }
+      .scripts-view__metric-item {
+        background: var(--scripts-view-soft);
+        border-radius: 12px;
+        padding: 12px 16px;
+        min-width: 140px;
+      }
+      .scripts-view__metric-label {
+        font-size: 12px;
+        color: var(--scripts-view-muted);
+      }
+      .scripts-view__metric-value {
+        display: block;
+        margin-top: 4px;
+        font-size: 20px;
+        font-weight: 600;
+        color: var(--scripts-view-primary);
+      }
+      .scripts-view__search {
+        width: 100%;
+        max-width: 320px;
+        margin-left: auto;
+      }
+      .scripts-view__content {
+        margin: 0 !important;
+      }
+      .scripts-view__panel {
+        border-radius: 14px;
+        overflow: hidden;
+      }
+      .scripts-view__panel-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-weight: 600;
+        color: var(--scripts-view-text);
+      }
+      .scripts-view__panel-header--list {
+        align-items: flex-start;
+      }
+      .scripts-view__panel-header--tree {
+        align-items: center;
+      }
+      .scripts-view__panel-heading {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .scripts-view__panel-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      @media (min-width: 768px) {
+        .scripts-view__panel-heading {
+          flex-direction: row;
+          align-items: baseline;
+          gap: 12px;
+        }
+      }
+      .scripts-view__panel-title {
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--scripts-view-text);
+      }
+      .scripts-view__panel-sub {
+        font-size: 12px;
+        color: var(--scripts-view-muted);
+      }
+      .scripts-view__alert {
+        margin-bottom: 16px;
+      }
+      .scripts-view__tree-scroll {
+        max-height: 520px;
+      }
+      .scripts-view__tree-scroll .el-scrollbar__wrap {
+        overflow-x: auto;
+      }
+      .scripts-view__tree-scroll .el-tree {
+        min-width: 100%;
+      }
+      .scripts-view .el-tree-node__content {
+        height: auto;
+        min-height: 40px;
+        align-items: center;
+        padding: 4px 0;
+        white-space: nowrap;
+      }
+      .scripts-view .el-tree-node__expand-icon {
+        margin-top: 6px;
+      }
+      .scripts-tree__node {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-radius: 10px;
+        transition: background 0.2s ease, box-shadow 0.2s ease;
+        width: 100%;
+      }
+      .scripts-tree__node:hover {
+        background: var(--scripts-view-soft);
+        box-shadow: inset 0 0 0 1px rgba(79, 70, 229, 0.15);
+      }
+      .scripts-tree__node--folder .scripts-tree__label,
+      .scripts-tree__node--root .scripts-tree__label {
+        font-weight: 600;
+      }
+      .scripts-tree__label {
+        color: var(--scripts-view-text);
+        font-size: 14px;
+        white-space: nowrap;
+      }
+      .scripts-tree__info {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: 1;
+        min-width: 0;
+      }
+      .scripts-view__detail {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .scripts-view__breadcrumbs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 10px;
+        font-size: 12px;
+        color: var(--scripts-view-muted);
+      }
+      .scripts-view__breadcrumbs span {
+        position: relative;
+        padding-right: 12px;
+      }
+      .scripts-view__breadcrumbs span::after {
+        content: '>';
+        position: absolute;
+        right: 0;
+        color: var(--scripts-view-muted);
+      }
+      .scripts-view__breadcrumbs span:last-child::after {
+        content: '';
+      }
+      .scripts-view__list {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .scripts-view__table {
+        --el-table-header-bg-color: #f5f7ff;
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .scripts-view__table-header .cell {
+        font-weight: 600;
+        color: var(--scripts-view-text);
+      }
+      .scripts-list__primary {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .scripts-list__title {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      @media (min-width: 640px) {
+        .scripts-list__title {
+          flex-direction: row;
+          align-items: center;
+          gap: 12px;
+        }
+      }
+      .scripts-list__name {
+        font-weight: 600;
+        color: var(--scripts-view-text);
+      }
+      .scripts-list__path {
+        font-size: 12px;
+        color: var(--scripts-view-muted);
+        word-break: break-all;
+      }
+      .scripts-list__desc {
+        margin: 0;
+        font-size: 12px;
+        color: var(--scripts-view-muted);
+      }
+      .scripts-view__detail-title {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 700;
+        color: var(--scripts-view-text);
+      }
+      .scripts-view__detail-desc {
+        margin: 0;
+        color: var(--scripts-view-muted);
+        line-height: 1.6;
+      }
+      .scripts-view__detail-meta {
+        --el-descriptions-table-border: none;
+      }
+      .scripts-view__empty-tip {
+        padding: 48px 0;
+      }
+      @media (max-width: 767px) {
+        .scripts-view {
+          padding: 16px;
+        }
+        .scripts-view__metrics {
+          width: 100%;
+        }
+        .scripts-view__search {
+          max-width: 100%;
+        }
+      }
+    `;
+    document.head.appendChild(styleEl);
+  }
+
   // Router mode: 'hash' (default) or 'history' via localStorage('pysv.router')
   window.ROUTER_MODE = (localStorage.getItem('pysv.router')||'history').toLowerCase();
   const ROUTER_MODE = window.ROUTER_MODE;
@@ -22,7 +325,62 @@
     zh: {
       common: { add:'\u65b0\u589e', edit:'\u7f16\u8f91', delete:'\u5220\u9664', save:'\u4fdd\u5b58', saveAndTest:'\u4fdd\u5b58\u5e76\u6d4b\u8bd5', back:'\u8fd4\u56de\u5217\u8868', ok:'\u786e\u5b9a', cancel:'\u53d6\u6d88', loading:'\u52a0\u8f7d\u4e2d...', none:'\u6682\u65e0\u6570\u636e' },
       nav: { scripts:'\u811a\u672c', routes:'\u8def\u7531', invoke:'\u8c03\u7528\u6d4b\u8bd5', settings:'\u8bbe\u7f6e' },
-      scripts: { title:'\u811a\u672c\u5217\u8868', search:'\u6309\u811a\u672c\u540d\u6216\u63cf\u8ff0\u641c\u7d22', add:'\u65b0\u589e\u811a\u672c', name:'\u540d\u79f0', desc:'\u63cf\u8ff0', created:'\u521b\u5efa\u65f6\u95f4', updated:'\u66f4\u65b0\u65f6\u95f4', size:'\u5927\u5c0f', entry:'\u5165\u53e3', ops:'\u64cd\u4f5c', confirmDel:'\u5220\u9664\u811a\u672c ', saved:'\u5df2\u4fdd\u5b58', saveFailed:'\u4fdd\u5b58\u5931\u8d25', test:'\u4fdd\u5b58\u5e76\u6d4b\u8bd5', editTitle:'\u811a\u672c\u7f16\u8f91: ' },
+      scripts: {
+        title:'脚本列表',
+        search:'按脚本名或描述搜索',
+        add:'新增脚本',
+        addFolder:'新增',
+        deleteFolder:'删除',
+        renameFolder:'重命名',
+        renameFolderPrompt:'请输入新的文件夹名称',
+        renameFolderSuccess:'文件夹重命名成功',
+        renameFolderFail:'文件夹重命名失败',
+        root:'根目录',
+        rootDeleteBlocked:'根目录不可删除',
+        rootRenameBlocked:'根目录不可重命名',
+        moveToRoot:'移动到根目录',
+        moveToRootPrompt:'请输入移动后脚本名称（默认保持原名）',
+        moveToRootPlaceholder:'例如 main.py',
+        scriptNameRequired:'脚本名称不能为空',
+        invalidScriptName:'脚本名称不合法，不能包含斜杠',
+        moveSuccess:'移动成功',
+        moveFail:'移动失败',
+        createFolderSuccess:'文件夹创建成功',
+        createFolderFail:'文件夹创建失败',
+        folderPrompt:'请输入新的文件夹名',
+        folderNamePlaceholder:'例如 data/analysis',
+        folderNameRequired:'文件夹名不能为空',
+        confirmDelFolder:'确认删除文件夹 ',
+        deleteFolderSuccess:'文件夹删除成功',
+        deleteFolderFail:'删除文件夹失败',
+        name:'名称',
+        desc:'描述',
+        created:'创建时间',
+        updated:'更新时间',
+        size:'大小',
+        entry:'入口',
+        ops:'操作',
+        confirmDel:'删除脚本 ',
+        saved:'已保存',
+        saveFailed:'保存失败',
+        test:'保存并测试',
+        editTitle:'脚本编辑: ',
+        error:{
+          folder_has_scripts:'请先移除该文件夹中的脚本',
+          folder_has_children:'请先删除子文件夹',
+          cannot_delete_root:'根目录不可删除',
+          folder_not_found:'未找到目标文件夹',
+          invalid_folder_path:'文件夹路径不合法',
+          folder_remove_failed:'删除文件夹失败，请确认目录为空',
+          invalid_new_folder:'目标路径不合法',
+          folder_exists:'目标目录已存在同名文件夹',
+          script_conflict:'目标目录下已有同名脚本',
+          script_exists:'目标目录下已经存在同名脚本文件',
+          invalid_script_name:'脚本名称不合法',
+          name_conflict:'已有同名脚本，请调整名称',
+          folder_rename_failed:'文件夹重命名失败，请稍后重试'
+        }
+      },
       routes: {
         title:'\u8def\u7531\u5217\u8868',
         tip:'\u52a8\u6001\u8def\u7531\uff0c\u5339\u914d /invoke/*',
@@ -59,7 +417,62 @@
     en: {
       common: { add:'Add', edit:'Edit', delete:'Delete', save:'Save', saveAndTest:'Save & Test', back:'Back', ok:'OK', cancel:'Cancel', loading:'Loading...', none:'No data' },
       nav: { scripts:'Scripts', routes:'Routes', invoke:'Invoke', settings:'Settings' },
-      scripts: { title:'Scripts', search:'Search by name or description', add:'New Script', name:'Name', desc:'Description', created:'Created', updated:'Updated', size:'Size', entry:'Entry', ops:'Actions', confirmDel:'Delete script ', saved:'Saved', saveFailed:'Save failed', test:'Save & Test', editTitle:'Edit Script: ' },
+      scripts: {
+        title:'Scripts',
+        search:'Search by name or description',
+        add:'New Script',
+        addFolder:'New Folder',
+        deleteFolder:'Delete Folder',
+        renameFolder:'Rename',
+        renameFolderPrompt:'Enter a new folder name',
+        renameFolderSuccess:'Folder renamed successfully',
+        renameFolderFail:'Folder rename failed',
+        root:'Root Folder',
+        rootDeleteBlocked:'Root folder cannot be deleted',
+        rootRenameBlocked:'Root folder cannot be renamed',
+        moveToRoot:'Move to Root',
+        moveToRootPrompt:'Enter the script name after moving (defaults to the original)',
+        moveToRootPlaceholder:'e.g. main.py',
+        scriptNameRequired:'Script name cannot be empty',
+        invalidScriptName:'Script name is invalid and cannot contain slashes',
+        moveSuccess:'Move succeeded',
+        moveFail:'Move failed',
+        createFolderSuccess:'Folder created successfully',
+        createFolderFail:'Folder creation failed',
+        folderPrompt:'Enter a name for the new folder',
+        folderNamePlaceholder:'e.g. data/analysis',
+        folderNameRequired:'Folder name cannot be empty',
+        confirmDelFolder:'Delete folder ',
+        deleteFolderSuccess:'Folder deleted',
+        deleteFolderFail:'Folder deletion failed',
+        name:'Name',
+        desc:'Description',
+        created:'Created',
+        updated:'Updated',
+        size:'Size',
+        entry:'Entry',
+        ops:'Actions',
+        confirmDel:'Delete script ',
+        saved:'Saved',
+        saveFailed:'Save failed',
+        test:'Save & Test',
+        editTitle:'Edit Script: ',
+        error:{
+          folder_has_scripts:'Remove scripts in this folder first',
+          folder_has_children:'Remove subfolders first',
+          cannot_delete_root:'Root folder cannot be deleted',
+          folder_not_found:'Folder not found',
+          invalid_folder_path:'Folder path is invalid',
+          folder_remove_failed:'Folder deletion failed, please ensure it is empty',
+          invalid_new_folder:'Target path is invalid',
+          folder_exists:'A folder with the same name already exists at the target location',
+          script_conflict:'A script with the same name already exists at the target location',
+          script_exists:'A script file with the same name already exists at the target location',
+          invalid_script_name:'Script name is invalid',
+          name_conflict:'A script with the same name already exists',
+          folder_rename_failed:'Folder rename failed, please try again later'
+        }
+      },
       routes: {
         title:'Routes',
         tip:'Dynamic routes matching /invoke/*',
@@ -199,65 +612,693 @@
     setup(){
       const q = ref('');
       const loading = ref(false);
-      const items = ref([]);
       const err = ref('');
+      const scripts = ref([]);
+      const folders = ref([]);
+      const treeRef = ref(null);
+      const selectedFolderPath = ref('');
+      const currentNodeKey = ref('root');
+      const activeNode = ref({ type:'root', display: t('scripts.root'), path:'' });
+
+      function formatSize(size){
+        if(size === null || size === undefined){ return '--'; }
+        if(size >= 1024*1024){ return (size/1024/1024).toFixed(1)+' MB'; }
+        if(size >= 1024){ return (size/1024).toFixed(1)+' KB'; }
+        return size+' B';
+      }
+
+      const treeProps = { children:'children', label:'display' };
+
+      const treeNodes = computed(()=>{
+        const rootLabel = t('scripts.root') || '根目录';
+        const root = {
+          key:'root',
+          type:'root',
+          path:'',
+          label: rootLabel,
+          display: rootLabel,
+          children:[]
+        };
+        const folderMap = new Map();
+        const folderStats = new Map();
+        folderMap.set('', root);
+        folderStats.set('', 0);
+        function ensureFolder(path){
+          const normalized = (path || '').trim();
+          if(folderMap.has(normalized)){
+            return folderMap.get(normalized);
+          }
+          const parentPath = normalized.split('/').slice(0, -1).join('/');
+          const parent = ensureFolder(parentPath);
+          const label = normalized.split('/').pop() || normalized || rootLabel;
+          const node = {
+            key:'folder:' + normalized,
+            type:'folder',
+            path: normalized,
+            label,
+            display: label,
+            children:[]
+          };
+          parent.children.push(node);
+          folderMap.set(normalized, node);
+          folderStats.set(normalized, 0);
+          return node;
+        }
+        for(const folder of folders.value || []){
+          try{
+            ensureFolder(folder.path || '');
+          }catch(err){
+            console.warn('skip folder', folder, err);
+          }
+        }
+        for(const script of scripts.value || []){
+          const parent = ensureFolder(script.folder || '');
+          if(parent){
+            const parentPath = parent.path || '';
+            const prev = folderStats.get(parentPath) || 0;
+            folderStats.set(parentPath, prev + 1);
+          }
+        }
+        folderMap.forEach((node, key)=>{
+          if(node && (node.type === 'folder' || node.type === 'root')){
+            node.scriptCount = folderStats.get(key || '') || 0;
+          }
+        });
+        function sortChildren(node){
+          if(!node.children || !node.children.length){ return; }
+          node.children.sort((a, b)=>{
+            if(a.type === b.type){
+              return a.display.localeCompare(b.display);
+            }
+            return a.type === 'folder' ? -1 : 1;
+          });
+          for(const child of node.children){
+            sortChildren(child);
+          }
+        }
+        sortChildren(root);
+        return [root];
+      });
+
+      const totalScripts = computed(()=>Array.isArray(scripts.value) ? scripts.value.length : 0);
+      const totalFolders = computed(()=>Array.isArray(folders.value) ? folders.value.length : 0);
+
+      function normalizeUpdatedValue(input){
+        if(!input){ return ''; }
+        if(typeof input === 'string'){ return input; }
+        if(input instanceof Date && !Number.isNaN(input.getTime())){
+          return input.toISOString();
+        }
+        if(typeof input === 'number' && Number.isFinite(input)){
+          const numericDate = new Date(input);
+          return Number.isNaN(numericDate.getTime()) ? String(input) : numericDate.toISOString();
+        }
+        return String(input);
+      }
+
+      const latestUpdated = computed(()=>{
+        if(!Array.isArray(scripts.value) || !scripts.value.length){ return '--'; }
+        const usable = scripts.value
+          .map(item=>{
+            const raw = item.updated_at ?? item.updated_at_fmt ?? '';
+            const updated = normalizeUpdatedValue(raw);
+            let stamp = NaN;
+            if(raw instanceof Date && !Number.isNaN(raw.getTime())){
+              stamp = raw.getTime();
+            }else if(typeof raw === 'number' && Number.isFinite(raw)){
+              stamp = raw;
+            }else if(updated){
+              const parsed = Date.parse(updated);
+              stamp = Number.isNaN(parsed) ? NaN : parsed;
+            }
+            return { updated, stamp };
+          })
+          .filter(item=>item.updated || !Number.isNaN(item.stamp));
+        if(!usable.length){ return '--'; }
+        usable.sort((a, b)=>{
+          const aValid = !Number.isNaN(a.stamp);
+          const bValid = !Number.isNaN(b.stamp);
+          if(aValid && bValid){ return b.stamp - a.stamp; }
+          if(bValid){ return 1; }
+          if(aValid){ return -1; }
+          const bText = typeof b.updated === 'string' ? b.updated : String(b.updated || '');
+          const aText = typeof a.updated === 'string' ? a.updated : String(a.updated || '');
+          return bText.localeCompare(aText);
+        });
+        return usable[0].updated || '--';
+      });
+
+      const visibleScripts = computed(()=>{
+        if(!Array.isArray(scripts.value)){ return []; }
+        const targetFolder = selectedFolderPath.value || '';
+        const list = scripts.value.slice().filter(item=>{
+          const folderPath = (item.folder || '').trim();
+          return targetFolder ? folderPath === targetFolder : true;
+        });
+        const decorated = list.map(item=>{
+          const label = (item.name || '').split('/').pop() || (item.name || '');
+          const updatedRaw = item.updated_at ?? item.updated_at_fmt ?? '';
+          const updatedText = normalizeUpdatedValue(updatedRaw);
+          let stamp = NaN;
+          if(updatedRaw instanceof Date && !Number.isNaN(updatedRaw.getTime())){
+            stamp = updatedRaw.getTime();
+          }else if(typeof updatedRaw === 'number' && Number.isFinite(updatedRaw)){
+            stamp = updatedRaw;
+          }else if(updatedText){
+            const parsed = Date.parse(updatedText);
+            stamp = Number.isNaN(parsed) ? NaN : parsed;
+          }
+          return {
+            ...item,
+            label,
+            stamp,
+            size_fmt: formatSize(item.size),
+            updated_text: updatedText || '--',
+            created_text: item.created_at_fmt || ''
+          };
+        });
+        decorated.sort((a, b)=>{
+          const aValid = !Number.isNaN(a.stamp);
+          const bValid = !Number.isNaN(b.stamp);
+          if(aValid && bValid){ return b.stamp - a.stamp; }
+          if(bValid){ return 1; }
+          if(aValid){ return -1; }
+          return (b.updated_text || '').localeCompare(a.updated_text || '');
+        });
+        return decorated;
+      });
+
+      const currentFolder = computed(()=>{
+        const path = selectedFolderPath.value || '';
+        const node = activeNode.value;
+        const display = (node && (node.type === 'folder' || node.type === 'root') && node.display)
+          ? node.display
+          : (path ? path.split('/').slice(-1)[0] : t('scripts.root'));
+        const count = Array.isArray(scripts.value)
+          ? (path ? scripts.value.filter(item=>(item.folder || '').trim() === path).length : scripts.value.length)
+          : 0;
+        return {
+          path,
+          display,
+          type: path ? 'folder' : 'root',
+          scriptCount: count
+        };
+      });
+
+      const breadcrumbSegments = computed(()=>{
+        const target = selectedFolderPath.value || '';
+        if(!target){ return []; }
+        const segments = [];
+        let acc = '';
+        for(const segment of target.split('/').filter(Boolean)){
+          acc = acc ? acc + '/' + segment : segment;
+          segments.push({ label: segment, value: acc });
+        }
+        return segments;
+      });
+
+      const isEmpty = computed(()=>{
+        const hasScripts = Array.isArray(scripts.value) && scripts.value.length>0;
+        const hasFolders = Array.isArray(folders.value) && folders.value.length>0;
+        return !hasScripts && !hasFolders;
+      });
+
+      function syncCurrentSelection(){
+        nextTick(()=>{
+          const key = currentNodeKey.value || 'root';
+          if(treeRef.value && typeof treeRef.value.setCurrentKey === 'function'){
+            treeRef.value.setCurrentKey(key);
+          }
+          if(treeRef.value && typeof treeRef.value.getNode === 'function'){
+            const node = treeRef.value.getNode(key);
+            if(node){
+              activeNode.value = node.data;
+            }else{
+              currentNodeKey.value = 'root';
+              selectedFolderPath.value = '';
+              activeNode.value = { type:'root', display: t('scripts.root'), path:'' };
+            }
+          }else if(key === 'root'){
+            activeNode.value = { type:'root', display: t('scripts.root'), path:'' };
+          }
+        });
+      }
+
       async function load(){
-        loading.value = true; err.value='';
-        const r = await apiFetch('/api/scripts' + (q.value? ('?q='+encodeURIComponent(q.value)) : ''));
-        loading.value = false;
-        if(r.status===200 && r.json){ items.value = r.json.data||[]; }
-        else { err.value = r.text||('HTTP '+r.status); }
+        loading.value = true;
+        err.value = '';
+        try{
+          const query = q.value ? ('?q='+encodeURIComponent(q.value)) : '';
+          const [scriptResp, folderResp] = await Promise.all([
+            apiFetch('/api/scripts'+query),
+            apiFetch('/api/script-folders')
+          ]);
+          if(scriptResp.status===200 && scriptResp.json){
+            scripts.value = Array.isArray(scriptResp.json.data) ? scriptResp.json.data : [];
+          }else{
+            err.value = scriptResp.json?.message || scriptResp.text || ('HTTP '+scriptResp.status);
+          }
+          if(folderResp.status===200 && folderResp.json){
+            folders.value = Array.isArray(folderResp.json.data) ? folderResp.json.data : [];
+          }else{
+            const folderErr = folderResp.json?.message || folderResp.text || ('HTTP '+folderResp.status);
+            err.value = err.value ? err.value + ' | ' + folderErr : folderErr;
+          }
+        }finally{
+          loading.value = false;
+          syncCurrentSelection();
+        }
       }
-      async function del(name){
-        try{ await Confirm(t('scripts.confirmDel')+name+' ?'); }catch(_){ return; }
+
+      function add(basePath){
+        const targetFolder = basePath !== undefined ? (basePath || '') : (selectedFolderPath.value || '');
+        selectedFolderPath.value = targetFolder;
+        currentNodeKey.value = targetFolder ? ('folder:'+targetFolder) : 'root';
+        if(targetFolder){
+          localStorage.setItem('pysv.new_script_folder', targetFolder);
+        }else{
+          localStorage.removeItem('pysv.new_script_folder');
+        }
+        navTo('script-edit', {isNew:true});
+      }
+
+      async function createFolder(basePath){
+        const base = basePath !== undefined ? (basePath || '') : (selectedFolderPath.value || '');
+        let folderName = '';
+        try{
+          const { value } = await ElementPlus.ElMessageBox.prompt(
+            t('scripts.folderPrompt'),
+            t('scripts.addFolder'),
+            {
+              confirmButtonText: t('common.ok'),
+              cancelButtonText: t('common.cancel'),
+              inputPlaceholder: t('scripts.folderNamePlaceholder')
+            }
+          );
+          folderName = (value || '').trim();
+        }catch(_){
+          return;
+        }
+        const sanitized = folderName.replace(/\\/g, '/').split('/').filter(Boolean).join('/');
+        if(!sanitized){
+          Alert(t('scripts.folderNameRequired'),'warning');
+          return;
+        }
+        const fullPath = [base, sanitized].filter(Boolean).join('/');
+        const r = await apiFetch('/api/script-folders', {method:'POST', body: JSON.stringify({ path: fullPath })});
+        if(r.status===200){
+          const folder = r.json?.data || { path: fullPath };
+          selectedFolderPath.value = folder.path || fullPath;
+          currentNodeKey.value = selectedFolderPath.value ? ('folder:'+selectedFolderPath.value) : 'root';
+          await load();
+          Alert(t('scripts.createFolderSuccess'),'success');
+        }else{
+          Alert(t('scripts.createFolderFail')+': '+(r.json?.message||r.text),'error');
+        }
+      }
+
+      async function deleteFolder(path){
+        const target = (path || '').trim();
+        if(!target){
+          Alert(t('scripts.rootDeleteBlocked'),'warning');
+          return;
+        }
+        try{
+          await Confirm(t('scripts.confirmDelFolder') + target + ' ?');
+        }catch(_){
+          return;
+        }
+        const r = await apiFetch('/api/script-folders/'+encodeURIComponent(target), {method:'DELETE'});
+        if(r.status===200){
+          Alert(t('scripts.deleteFolderSuccess'),'success');
+          if(selectedFolderPath.value === target){
+            selectedFolderPath.value = '';
+            currentNodeKey.value = 'root';
+            activeNode.value = { type:'root', display: t('scripts.root'), path:'' };
+          }
+          await load();
+        }else{
+          const code = r.json?.message;
+          const translated = code ? t('scripts.error.'+code) : '';
+          const fallback = t('scripts.deleteFolderFail');
+          const finalMsg = (translated && translated !== 'scripts.error.'+code) ? translated : (fallback + (code ? ` (${code})` : ''));
+          Alert(finalMsg,'error');
+        }
+      }
+
+      async function renameFolder(path){
+        const target = (path || '').trim();
+        if(!target){
+          Alert(t('scripts.rootRenameBlocked'),'warning');
+          return;
+        }
+        const segments = target.split('/').filter(Boolean);
+        const parent = segments.slice(0, -1).join('/');
+        const currentName = segments.slice(-1)[0] || '';
+        let nextName = '';
+        try{
+          const { value } = await ElementPlus.ElMessageBox.prompt(
+            t('scripts.renameFolderPrompt'),
+            t('scripts.renameFolder'),
+            {
+              confirmButtonText: t('common.ok'),
+              cancelButtonText: t('common.cancel'),
+              inputValue: currentName,
+              inputPlaceholder: currentName,
+              inputValidator: (val)=>{
+                const cleaned = (val || '').trim();
+                if(!cleaned){
+                  return t('scripts.folderNameRequired');
+                }
+                if(/[\\/]/.test(cleaned)){
+                  return t('scripts.error.invalid_folder_path');
+                }
+                return true;
+              }
+            }
+          );
+          nextName = (value || '').trim();
+        }catch(_){
+          return;
+        }
+        const sanitized = nextName.replace(/\\/g, '').trim();
+        if(!sanitized){
+          Alert(t('scripts.folderNameRequired'),'warning');
+          return;
+        }
+        if(sanitized.includes('/')){
+          Alert(t('scripts.error.invalid_folder_path'),'warning');
+          return;
+        }
+        const newPath = [parent, sanitized].filter(Boolean).join('/');
+        if(newPath === target){
+          return;
+        }
+        const resp = await apiFetch('/api/script-folders/'+encodeURIComponent(target), {
+          method:'PUT',
+          body: JSON.stringify({ new_path: newPath })
+        });
+        if(resp.status===200){
+          Alert(t('scripts.renameFolderSuccess'),'success');
+          selectedFolderPath.value = newPath;
+          currentNodeKey.value = newPath ? ('folder:'+newPath) : 'root';
+          await load();
+        }else{
+          const code = resp.json?.message;
+          const translated = code ? t('scripts.error.'+code) : '';
+          const msg = translated && translated !== 'scripts.error.'+code
+            ? translated
+            : (t('scripts.renameFolderFail') + (code ? ` (${code})` : ''));
+          Alert(msg,'error');
+        }
+      }
+
+      function editScript(name){
+        navTo('script-edit', {name});
+      }
+
+      async function moveScriptToRoot(name){
+        const target = (name || '').trim();
+        if(!target){
+          return;
+        }
+        const base = target.split('/').filter(Boolean).pop() || target;
+        let nextName = base;
+        try{
+          const { value } = await ElementPlus.ElMessageBox.prompt(
+            t('scripts.moveToRootPrompt'),
+            t('scripts.moveToRoot'),
+            {
+              confirmButtonText: t('common.ok'),
+              cancelButtonText: t('common.cancel'),
+              inputValue: base,
+              inputPlaceholder: t('scripts.moveToRootPlaceholder'),
+              inputValidator: (val)=>{
+                const cleaned = (val || '').trim();
+                if(!cleaned){
+                  return t('scripts.scriptNameRequired');
+                }
+                if(/[\\/]/.test(cleaned)){
+                  return t('scripts.invalidScriptName');
+                }
+                return true;
+              }
+            }
+          );
+          nextName = (value || '').trim();
+        }catch(_){
+          return;
+        }
+        let sanitized = nextName.replace(/\\/g, '').trim();
+        if(!sanitized){
+          Alert(t('scripts.scriptNameRequired'),'warning');
+          return;
+        }
+        if(sanitized.includes('/')){
+          Alert(t('scripts.invalidScriptName'),'warning');
+          return;
+        }
+        if(!sanitized.endsWith('.py')){
+          sanitized = sanitized + '.py';
+        }
+        const resp = await apiFetch('/api/scripts/'+encodeURIComponent(target), {
+          method:'PUT',
+          body: JSON.stringify({ new_name: sanitized })
+        });
+        if(resp.status===200){
+          Alert(t('scripts.moveSuccess'),'success');
+          selectedFolderPath.value = '';
+          currentNodeKey.value = 'root';
+          await load();
+        }else{
+          const code = resp.json?.message;
+          const translated = code ? t('scripts.error.'+code) : '';
+          const msg = translated && translated !== 'scripts.error.'+code
+            ? translated
+            : (t('scripts.moveFail') + (code ? ` (${code})` : ''));
+          Alert(msg,'error');
+        }
+      }
+
+      async function deleteScript(name){
+        try{
+          await Confirm(t('scripts.confirmDel')+name+' ?');
+        }catch(_){
+          return;
+        }
         const r = await apiFetch('/api/scripts/'+encodeURIComponent(name), {method:'DELETE'});
-        if(r.status===200) { Alert('OK','success'); load(); } else { Alert(r.json?.message||r.text,'error'); }
+        if(r.status===200){
+          Alert('删除成功','success');
+          currentNodeKey.value = selectedFolderPath.value ? ('folder:'+selectedFolderPath.value) : 'root';
+          await load();
+        }else{
+          Alert(r.json?.message||r.text,'error');
+        }
       }
-      function add(){ navTo('script-edit', {isNew:true}); }
-      function edit(name){ navTo('script-edit', {name}); }
-      onMounted(load); watch(q, ()=>{ load(); });
-      return { t, q, loading, items, err, add, edit, del };
-    },
+
+      function onCurrentChange(data){
+        if(!data){
+          currentNodeKey.value = 'root';
+          selectedFolderPath.value = '';
+          activeNode.value = { type:'root', display: t('scripts.root'), path:'' };
+          return;
+        }
+        currentNodeKey.value = data.key || 'root';
+        activeNode.value = data;
+        if(data.type === 'folder'){
+          selectedFolderPath.value = data.path || '';
+        }else{
+          selectedFolderPath.value = '';
+        }
+      }
+
+      onMounted(load);
+      watch(q, ()=>{ load(); });
+
+      return {
+        t,
+        q,
+        loading,
+        err,
+        treeNodes,
+        treeProps,
+        treeRef,
+        isEmpty,
+        totalScripts,
+        totalFolders,
+        latestUpdated,
+        currentFolder,
+        breadcrumbSegments,
+        visibleScripts,
+        add,
+        createFolder,
+        renameFolder,
+        deleteFolder,
+        editScript,
+        moveScriptToRoot,
+        deleteScript,
+        onCurrentChange
+        };
+      },
     template: `
-      <div class="card"><div class="card-body">
-        <div class="toolbar">
-          <el-input v-model.trim="q" :placeholder="t('scripts.search')" style="max-width:520px;"></el-input>
-          <el-tag type="info">{{ t('common.loading') }} -> {{ t('nav.scripts') }}</el-tag>
-          <el-button type="primary" @click="add">{{ t('scripts.add') }}</el-button>
-        </div>
-        <el-table :data="items" stripe size="small" class="scripts-table" style="width:100%;">
-          <el-table-column :label="t('scripts.name')" min-width="220">
-            <template #default="scope">
-              <div class="script-main">
-                <span class="script-name">{{ scope.row.name || '--' }}</span>
-                <span class="script-entry">{{ t('scripts.entry') }}：{{ scope.row.entry || '--' }}</span>
-                <span class="script-size">{{ t('scripts.size') }}：{{ scope.row.size == null ? '--' : scope.row.size }}</span>
+      <div class="scripts-view">
+        <section class="scripts-view__header">
+          <div class="scripts-view__header-top">
+            <div class="scripts-view__heading">
+              <h2 class="scripts-view__title">{{ t('scripts.title') }}</h2>
+              <p class="scripts-view__subtitle">集中管理脚本与文件夹，支持拖拽移动与快速编辑。</p>
+            </div>
+          </div>
+          <div class="scripts-view__header-bottom">
+            <div class="scripts-view__metrics">
+              <div class="scripts-view__metric-item">
+                <span class="scripts-view__metric-label">脚本总数</span>
+                <span class="scripts-view__metric-value">{{ totalScripts }}</span>
               </div>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('scripts.desc')" min-width="280">
-            <template #default="scope">
-              <div class="script-desc">{{ scope.row.description || t('common.none') }}</div>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('scripts.created') + ' / ' + t('scripts.updated')" min-width="220">
-            <template #default="scope">
-              <div class="script-meta">
-                <span>{{ t('scripts.created') }}：{{ scope.row.created_at_fmt || '--' }}</span>
-                <span>{{ t('scripts.updated') }}：{{ scope.row.updated_at_fmt || '--' }}</span>
+              <div class="scripts-view__metric-item">
+                <span class="scripts-view__metric-label">文件夹</span>
+                <span class="scripts-view__metric-value">{{ totalFolders }}</span>
               </div>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('scripts.ops')" width="200">
-            <template #default="scope">
-              <el-button size="small" @click="edit(scope.row.name)">{{ t('common.edit') }}</el-button>
-              <el-button size="small" type="danger" @click="del(scope.row.name)">{{ t('common.delete') }}</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-        <el-empty v-if="!loading && !err && items.length===0" :description="t('common.none')" />
-        <el-alert v-if="err" :title="err" type="error" show-icon style="margin-top:8px;"/>
-      </div></div>
+              <div class="scripts-view__metric-item">
+                <span class="scripts-view__metric-label">最近更新</span>
+                <span class="scripts-view__metric-value">{{ latestUpdated }}</span>
+              </div>
+            </div>
+            <el-input
+              v-model.trim="q"
+              class="scripts-view__search"
+              clearable
+              :placeholder="t('scripts.search')">
+            </el-input>
+          </div>
+        </section>
+
+        <el-row class="scripts-view__content" :gutter="20">
+          <el-col :xs="24" :sm="24" :md="8" :lg="7" :xl="6">
+            <el-card class="scripts-view__panel" shadow="never">
+              <template #header>
+                <div class="scripts-view__panel-header scripts-view__panel-header--tree">
+                  <span class="scripts-view__panel-title">目录结构</span>
+                  <div class="scripts-view__panel-actions">
+                    <el-button
+                      size="small"
+                      type="primary"
+                      plain
+                      @click="createFolder(currentFolder.path || '')">{{ t('scripts.addFolder') }}</el-button>
+                    <el-button
+                      size="small"
+                      type="warning"
+                      plain
+                      :disabled="!currentFolder.path || loading"
+                      @click="renameFolder(currentFolder.path)">{{ t('scripts.renameFolder') }}</el-button>
+                    <el-button
+                      size="small"
+                      type="danger"
+                      plain
+                      :disabled="!currentFolder.path || loading"
+                      @click="deleteFolder(currentFolder.path)">{{ t('scripts.deleteFolder') }}</el-button>
+                  </div>
+                </div>
+              </template>
+              <el-alert v-if="err" :title="err" type="error" show-icon class="scripts-view__alert"/>
+              <el-skeleton v-if="loading" animated :rows="6"/>
+              <template v-else>
+                <el-scrollbar
+                  class="scripts-view__tree-scroll"
+                  wrap-style="overflow-x: auto;"
+                  view-style="display:inline-block; min-width:100%; padding-bottom:6px;">
+                  <el-tree
+                    ref="treeRef"
+                    :data="treeNodes"
+                    :props="treeProps"
+                    node-key="key"
+                    highlight-current
+                    default-expand-all
+                    :expand-on-click-node="false"
+                    @current-change="onCurrentChange">
+                    <template #default="{ data }">
+                      <div :class="['scripts-tree__node', 'scripts-tree__node--'+data.type]">
+                        <div class="scripts-tree__info">
+                          <span class="scripts-tree__label">{{ data.display }}</span>
+                        </div>
+                      </div>
+                    </template>
+                  </el-tree>
+                </el-scrollbar>
+                <el-empty
+                  v-if="isEmpty"
+                  class="scripts-view__empty-tip"
+                  :description="t('common.none')"/>
+              </template>
+            </el-card>
+          </el-col>
+          <el-col :xs="24" :sm="24" :md="16" :lg="17" :xl="18">
+            <el-card class="scripts-view__panel" shadow="never">
+              <template #header>
+                <div class="scripts-view__panel-header scripts-view__panel-header--list">
+                  <div class="scripts-view__panel-heading">
+                    <span class="scripts-view__panel-title">脚本列表</span>
+                    <span class="scripts-view__panel-sub">{{ currentFolder.display }} · {{ currentFolder.scriptCount }} 个脚本</span>
+                  </div>
+                  <div class="scripts-view__header-actions">
+                    <el-button size="small" type="primary" @click="add(currentFolder.path || '')">{{ t('scripts.add') }}</el-button>
+                  </div>
+                </div>
+              </template>
+              <div class="scripts-view__list">
+                <div v-if="breadcrumbSegments.length" class="scripts-view__breadcrumbs">
+                  <span>{{ t('scripts.root') }}</span>
+                  <span v-for="item in breadcrumbSegments" :key="item.value">{{ item.label }}</span>
+                </div>
+                <el-empty
+                  v-if="!visibleScripts.length"
+                  class="scripts-view__empty-tip"
+                  description="当前目录暂无脚本"/>
+                <el-table
+                  v-else
+                  :data="visibleScripts"
+                  size="small"
+                  class="scripts-view__table"
+                  :header-row-class-name="()=>'scripts-view__table-header'">
+                  <el-table-column label="脚本" min-width="260">
+                    <template #default="{ row }">
+                      <div class="scripts-list__primary">
+                        <div class="scripts-list__title">
+                          <span class="scripts-list__name">{{ row.label }}</span>
+                          <span class="scripts-list__path">{{ row.name }}</span>
+                        </div>
+                        <p class="scripts-list__desc">{{ row.description || '暂无描述' }}</p>
+                      </div>
+                    </template>
+                  </el-table-column>
+                  <el-table-column :label="t('scripts.updated')" min-width="140">
+                    <template #default="{ row }">
+                      <span>{{ row.updated_text }}</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column :label="t('scripts.entry')" min-width="140">
+                    <template #default="{ row }">
+                      <span>{{ row.entry || '--' }}</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column :label="t('scripts.size')" min-width="100">
+                    <template #default="{ row }">
+                      <span>{{ row.size_fmt }}</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column :label="t('scripts.ops')" min-width="220" align="right">
+                    <template #default="{ row }">
+                      <el-button size="small" type="primary" text @click="editScript(row.name)">{{ t('common.edit') }}</el-button>
+                      <el-button size="small" text type="warning" @click="moveScriptToRoot(row.name)">{{ t('scripts.moveToRoot') }}</el-button>
+                      <el-button size="small" type="danger" text @click="deleteScript(row.name)">{{ t('common.delete') }}</el-button>
+                    </template>
+                  </el-table-column>
+                </el-table>
+              </div>
+            </el-card>
+          </el-col>
+        </el-row>
+      </div>
     `
   };
 
@@ -268,6 +1309,15 @@
         const isNew = ref(!!(props.routeParams && props.routeParams.isNew));
         const originalName = ref(props.routeParams?.name || '');
         const name = ref(originalName.value);
+        if(isNew.value){
+          const preset = (localStorage.getItem('pysv.new_script_folder') || '').replace(/\\/g, '/').replace(/\/+$/,'');
+          if(preset){
+            name.value = preset + '/';
+          }
+          localStorage.removeItem('pysv.new_script_folder');
+        }else{
+          localStorage.removeItem('pysv.new_script_folder');
+        }
         const description = ref('');
         const DEFAULT_SCRIPT_TEMPLATE = `def main(params):
     name = params.get('name','world')
@@ -775,7 +1825,7 @@
       const DEFAULT_PARAMS_EXAMPLE = '{\n  "params": {\n    "name": "demo"\n  }\n}';
       const routeName = ref('');
       const routeDesc = ref('');
-      const paramsExample = ref(DEFAULT_PARAMS_EXAMPLE);
+      const routeParamsExample = ref('');
       const path = ref('/invoke/hello');
       const methods = ref(['POST']);
       const script = ref('');
@@ -843,13 +1893,27 @@
         return groups;
       });
       const currentScript = computed(()=> allScripts.value.find(it=>it.name===script.value) || null);
-      function formatSize(size){
+      function extractScriptParams(info){
+        if(!info){ return ''; }
+        const raw = typeof info.call_params === 'string' ? info.call_params : '';
+        return raw && raw.trim() ? raw : '';
+      }
+      const paramsExample = computed(()=>{
+        const info = currentScript.value;
+        const scriptParams = extractScriptParams(info);
+        if(scriptParams){ return scriptParams; }
+        const persisted = routeParamsExample.value;
+        if(persisted && persisted.trim()){ return persisted; }
+        return DEFAULT_PARAMS_EXAMPLE;
+      });
+        function formatSize(size){
         if(size===null || size===undefined){ return '--'; }
         if(size>=1024*1024){ return (size/1024/1024).toFixed(1)+' MB'; }
         if(size>=1024){ return (size/1024).toFixed(1)+' KB'; }
         return size+' B';
       }
       async function init(){
+        routeParamsExample.value = '';
         const rs = await apiFetch('/api/scripts');
         if(rs.status===200){
           const data = Array.isArray(rs.json?.data) ? rs.json.data : [];
@@ -858,9 +1922,30 @@
           recentScriptNames.value = recentScriptNames.value.filter(name=>names.has(name));
           persistRecent();
         }
-        if(rid.value){ const r = await apiFetch('/api/routes'); if(r.status===200){ const it = (r.json.data||[]).find(x=>x.id===rid.value); if(it){ routeName.value=it.name||''; routeDesc.value=it.description||''; paramsExample.value=it.params_example||DEFAULT_PARAMS_EXAMPLE; path.value=it.path; methods.value=it.methods||['POST']; script.value=it.script; entry.value=it.entry||'main'; active.value=!!it.active; } } }
-        else if(!script.value && allScripts.value.length){ script.value = allScripts.value[0].name; }
+        if(rid.value){
+          const r = await apiFetch('/api/routes');
+          if(r.status===200){
+            const it = (r.json.data||[]).find(x=>x.id===rid.value);
+            if(it){
+              routeName.value = it.name || '';
+              routeDesc.value = it.description || '';
+              routeParamsExample.value = it.params_example || '';
+              path.value = it.path;
+              methods.value = it.methods || ['POST'];
+              script.value = it.script;
+              entry.value = it.entry || 'main';
+              active.value = !!it.active;
+            }
+          }
+        } else {
+          if(!script.value && allScripts.value.length){
+            script.value = allScripts.value[0].name;
+          }
+        }
       }
+      watch(script, (val)=>{
+        if(val){ markRecent(val); }
+      });
       async function save(){
         const ms = Array.from(new Set((methods.value||[]).map(m=>String(m).toUpperCase()).filter(Boolean)));
         if(ms.length===0){ ms.push('POST'); }
@@ -878,8 +1963,10 @@
         if(r.status===200){ Alert(t('routes.saved'),'success'); navTo('routes'); } else { Alert(t('routes.failed')+': '+(r.json?.message||r.text),'error'); }
       }
       function back(){ navTo('routes'); }
-      onMounted(init);
-      watch(script, (val)=>{ if(val){ markRecent(val); } });
+      onMounted(()=>{
+        console.log('Route edit component mounted!');
+        init();
+      });
       function toggleMethod(m){ const i = methods.value.indexOf(m); if(i>=0) methods.value.splice(i,1); else methods.value.push(m); }
       return { t, rid, isNew, routeName, routeDesc, paramsExample, path, methods, script, scriptKeyword, groupedScripts, currentScript, formatSize, entry, active, toggleMethod, save, back };
     },
@@ -922,7 +2009,7 @@
           <div style="font-size:13px; color:#303133;"><strong>{{ t('routes.previewSize') }}:</strong> {{ formatSize(currentScript.size) }}</div>
         </div>
         <label>{{ t('routes.paramsExample') }}</label>
-        <el-input type="textarea" :autosize="{ minRows: 4 }" v-model="paramsExample" :placeholder="t('routes.paramsExamplePlaceholder')" />
+        <pre style="background:#f5f7fa; border:1px solid #dcdfe6; border-radius:4px; padding:8px; color:#606266; font-family:Menlo,Consolas,monospace; font-size:13px; line-height:19px; white-space:pre-wrap; word-break:break-all; min-height:120px; max-height:240px; overflow:auto;">{{ paramsExample }}</pre>
         <label>{{ t('routes.entry') }}</label>
         <el-input v-model="entry" />
         <label>{{ t('routes.status') }}</label>

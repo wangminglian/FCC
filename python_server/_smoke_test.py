@@ -62,6 +62,11 @@ invoke_resp = client.post(route_path, json={'params': {'name': 'FCC'}})
 invoke_json = invoke_resp.get_json(silent=True) or {}
 print('invoke', invoke_resp.status_code, invoke_json.get('result', invoke_json))
 
+# 触发路由执行（根节点直接传参兼容逻辑）
+invoke_plain_resp = client.post(route_path, json={'name': 'RootUser'})
+invoke_plain_json = invoke_plain_resp.get_json(silent=True) or {}
+print('invoke_plain', invoke_plain_resp.status_code, invoke_plain_json.get('result', invoke_plain_json))
+
 # UI 与 API 额外校验
 ui_resp = client.get('/ui/invoke')
 print('ui_invoke', ui_resp.status_code)

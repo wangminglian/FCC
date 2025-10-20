@@ -101,7 +101,13 @@ def create_app() -> Flask:
             return jsonify(err(rid, "missing field 'name'", 40001, 400)[0]), 400
         if content is None:
             content = _template_content(template, entry)
-        info = storage.save_script(name, content, description=description, entry=entry, call_params=call_params, call_params_mode=call_params_mode)
+        try:
+            info = storage.save_script(name, content, description=description, entry=entry, call_params=call_params, call_params_mode=call_params_mode)
+        except ValueError as e:
+            code = str(e)
+            if code in ("invalid_script_name", "empty_script_name", "invalid_folder_path"):
+                return jsonify(err(rid, code, 40001, 400)[0]), 400
+            raise
         log_info("create_script", rid, name=info.get("name"))
         return jsonify(ok(rid, info)[0])
     @app.get("/api/scripts/<path:name>")
@@ -139,14 +145,91 @@ def create_app() -> Flask:
             return jsonify(err(rid, "name_conflict", 40900, 409)[0]), 409
         except PermissionError as e:
             return jsonify(err(rid, f"permission_error: {e}", 50010, 500)[0]), 500
+        except ValueError as e:
+            code = str(e)
+            if code in ("invalid_script_name", "empty_script_name", "invalid_folder_path"):
+                return jsonify(err(rid, code, 40001, 400)[0]), 400
+            raise
     @app.delete("/api/scripts/<path:name>")
     def api_delete_script(name: str):
         rid = gen_request_id()
-        ok_del = storage.delete_script(name)
+        try:
+            ok_del = storage.delete_script(name)
+        except ValueError as e:
+            code = str(e)
+            if code in ("invalid_script_name", "empty_script_name", "invalid_folder_path"):
+                return jsonify(err(rid, code, 40001, 400)[0]), 400
+            raise
         if not ok_del:
             return jsonify(err(rid, "not_found", 40400, 404)[0]), 404
         log_info("delete_script", rid, name=name)
         return jsonify(ok(rid, True)[0])
+
+    @app.get("/api/script-folders")
+    def api_list_script_folders():
+        rid = gen_request_id()
+        folders = storage.list_script_folders()
+        return jsonify(ok(rid, folders)[0])
+
+    @app.post("/api/script-folders")
+    def api_create_script_folder():
+        rid = gen_request_id()
+        body = request.get_json(silent=True) or {}
+        path = (body.get("path") or "").strip()
+        try:
+            folder = storage.create_script_folder(path)
+        except ValueError as e:
+            code = str(e)
+            if code in ("invalid_folder_path", "empty_folder"):
+                return jsonify(err(rid, code, 40001, 400)[0]), 400
+            raise
+        except RuntimeError as e:
+            return jsonify(err(rid, str(e), 50010, 500)[0]), 500
+        return jsonify(ok(rid, folder)[0])
+
+    @app.delete("/api/script-folders/<path:folder_path>")
+    def api_delete_script_folder(folder_path: str):
+        rid = gen_request_id()
+        try:
+            ok_del = storage.delete_script_folder(folder_path)
+        except ValueError as e:
+            code = str(e)
+            if code in ("invalid_folder_path", "folder_has_scripts", "folder_has_children", "cannot_delete_root"):
+                return jsonify(err(rid, code, 40001, 400)[0]), 400
+            raise
+        except RuntimeError as e:
+            return jsonify(err(rid, str(e), 50010, 500)[0]), 500
+        if not ok_del:
+            return jsonify(err(rid, "not_found", 40400, 404)[0]), 404
+        return jsonify(ok(rid, True)[0])
+
+    @app.put("/api/script-folders/<path:folder_path>")
+    def api_rename_script_folder(folder_path: str):
+        rid = gen_request_id()
+        body = request.get_json(silent=True) or {}
+        new_path = (body.get("new_path") or "").strip()
+        if not new_path:
+            return jsonify(err(rid, "invalid_new_folder", 40001, 400)[0]), 400
+        try:
+            folder = storage.rename_script_folder(folder_path, new_path)
+            return jsonify(ok(rid, folder)[0])
+        except ValueError as e:
+            code = str(e)
+            if code in ("invalid_folder_path", "invalid_new_folder", "cannot_rename_root"):
+                return jsonify(err(rid, code, 40001, 400)[0]), 400
+            if code in ("folder_not_found",):
+                return jsonify(err(rid, code, 40400, 404)[0]), 404
+            if code in ("folder_exists", "script_conflict"):
+                return jsonify(err(rid, code, 40900, 409)[0]), 409
+            raise
+        except FileExistsError as e:
+            code = str(e) or "folder_exists"
+            return jsonify(err(rid, code, 40900, 409)[0]), 409
+        except FileNotFoundError:
+            return jsonify(err(rid, "folder_not_found", 40400, 404)[0]), 404
+        except RuntimeError as e:
+            code = str(e) or "folder_rename_failed"
+            return jsonify(err(rid, code, 50010, 500)[0]), 500
 
     # colon variant in doc; also provide /test variant
     @app.post("/api/scripts/<path:name>:test")
@@ -158,8 +241,7 @@ def create_app() -> Flask:
         try:
             # Allow override entry for testing
             entry = (body.get("entry") or "").strip()
-            from .storage import os
-            script_path = os.path.join(storage.scripts_dir, storage._safe_script_name(name))
+            script_path = storage.resolve_script_path(name)
             with open(script_path, 'r', encoding='utf-8') as f:
                 source = f.read()
             if not entry:
@@ -167,6 +249,11 @@ def create_app() -> Flask:
                 entry = gs.get("entry", "main") if gs else "main"
             result, dur = execute(source, entry, params, module_name=f"test_{name}", allowed_modules=(set([m["name"] for m in storage.list_allowed_modules()]) or None))
             return jsonify(ok(rid, {"result": result, "duration_ms": dur})[0])
+        except ValueError as e:
+            code = str(e)
+            if code in ("invalid_script_name", "empty_script_name", "invalid_folder_path"):
+                return jsonify(err(rid, code, 40001, 400)[0]), 400
+            raise
         except Exception as e:
             return jsonify(err(rid, f"{type(e).__name__}: {e}", 50000, 500)[0]), 500
 
@@ -495,8 +582,14 @@ def create_app() -> Flask:
         if request.method not in methods:
             return jsonify(err(rid, 'method_not_allowed', 40500, 405)[0]), 405
         body = request.get_json(silent=True) or {}
-        params = body.get('params') if isinstance(body, dict) else None
-        if params is None:
+        if isinstance(body, dict):
+            # 兼容 JSON 根节点直接传参与 {\"params\": {...}} 两种写法
+            raw_params = body.get("params")
+            if isinstance(raw_params, dict):
+                params = raw_params
+            else:
+                params = {k: v for k, v in body.items() if k != "params"}
+        else:
             params = {}
         try:
             from .storage import os
