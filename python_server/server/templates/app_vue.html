@@ -11,7 +11,7 @@
 {% raw %}
 <script>
 (function(){
-  const { createApp, reactive, ref, onMounted, watch, computed } = Vue;
+  const { createApp, reactive, ref, onMounted, watch, computed, nextTick } = Vue;
 
   // Router mode: 'hash' (default) or 'history' via localStorage('pysv.router')
   window.ROUTER_MODE = (localStorage.getItem('pysv.router')||'history').toLowerCase();
@@ -288,6 +288,9 @@
         const result = ref('');
         const editorRef = ref(null); let editor = null;
         const jsonRef = ref(null); let jsonEditor = null;
+        const isEditorExpanded = ref(false);
+        const isImmersive = ref(false);
+        let previousExpanded = false;
         let syncingFromForm = false;
         let syncingFromJson = false;
         function ensureParamItemsFromJson(){
@@ -381,6 +384,34 @@
           else if(item.type === 'number'){ item.value = '0'; }
           else if(item.type === 'boolean'){ item.value = true; }
           else { item.value = '{}'; }
+        }
+        function enterImmersive(){
+          // 进入沉浸模式时强制放大并聚焦编辑器
+          if(isImmersive.value){ return; }
+          previousExpanded = isEditorExpanded.value;
+          isEditorExpanded.value = true;
+          isImmersive.value = true;
+          nextTick(()=>{
+            if(editor){
+              editor.layout();
+              editor.focus();
+            }
+          });
+        }
+        function exitImmersive(){
+          // 退出沉浸模式后恢复原放大状态
+          if(!isImmersive.value){ return; }
+          isImmersive.value = false;
+          isEditorExpanded.value = previousExpanded;
+          nextTick(()=>{
+            if(editor){
+              editor.layout();
+              editor.focus();
+            }
+            if(!isEditorExpanded.value && editorRef.value){
+              editorRef.value.scrollIntoView({ behavior:'smooth', block:'center' });
+            }
+          });
         }
         function collectParamsFromItems(strict){
           const obj = {};
@@ -535,25 +566,38 @@
       }
       function back(){ navTo('scripts'); }
       onMounted(init);
-      return { t, isNew, name, description, content, params, paramMode, paramItems, PARAM_TYPE_OPTIONS, paramFormError, result, save, testRun, back, editorRef, jsonRef, addParamItem, removeParamItem, copyParamReference, onParamTypeChange };
+      return { t, isNew, name, description, content, params, paramMode, paramItems, PARAM_TYPE_OPTIONS, paramFormError, result, save, testRun, back, editorRef, jsonRef, isEditorExpanded, isImmersive, enterImmersive, exitImmersive, addParamItem, removeParamItem, copyParamReference, onParamTypeChange };
     },
     template: `
-      <div class="row">
-        <div class="col card"><div class="card-body">
-          <h3 style="margin:0 0 6px;">{{ t('scripts.editTitle') }}{{ name || '--' }}</h3>
-          <label>{{ t('scripts.name') }}</label>
-          <el-input v-model="name" placeholder="demo.py" clearable />
-          <label style="margin-top:8px;">{{ t('scripts.desc') }}</label>
-          <el-input v-model="description" :placeholder="t('scripts.desc')" />
+      <div :class="['script-edit-wrapper', { 'script-edit-wrapper--immersive': isImmersive }]">
+        <div class="row">
+          <div class="col card"><div class="card-body script-edit-panel">
+          <template v-if="!isImmersive">
+            <h3 class="script-title">{{ t('scripts.editTitle') }}{{ name || '--' }}</h3>
+            <label>{{ t('scripts.name') }}</label>
+            <el-input v-model="name" placeholder="demo.py" clearable />
+            <label class="script-desc-label">{{ t('scripts.desc') }}</label>
+            <el-input v-model="description" :placeholder="t('scripts.desc')" />
+          </template>
+          <div v-else class="script-immersive-toolbar">
+            <span class="script-immersive-title">{{ name || '未命名脚本' }}</span>
+            <el-button size="small" type="danger" plain @click="exitImmersive">退出沉浸</el-button>
+          </div>
+          <div class="script-editor-bar">
+            <label class="script-editor-bar__label">脚本内容</label>
+            <div class="script-editor-actions">
+              <el-button v-if="!isImmersive" size="small" type="primary" plain @click="enterImmersive">沉浸模式</el-button>
+            </div>
+          </div>
           <label style="margin-top:8px;">脚本内容</label>
-          <div ref="editorRef" style="height:360px; border:1px solid #e5e7eb; border-radius:8px;"></div>
-          <div style="margin-top:10px; display:flex; gap:10px;">
+          <div ref="editorRef" :class="['script-editor', { 'script-editor--expanded': isEditorExpanded, 'script-editor--immersive': isImmersive }]"></div>
+          <div v-if="!isImmersive" class="script-editor-footer">
             <el-button type="primary" @click="save(false)">{{ t('common.save') }}</el-button>
             <el-button @click="save(true)">{{ t('common.saveAndTest') }}</el-button>
             <el-button @click="back">{{ t('common.back') }}</el-button>
           </div>
         </div></div>
-        <div class="col card"><div class="card-body">
+          <div class="col card" v-show="!isImmersive"><div class="card-body">
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <label style="margin-bottom:0;">调用参数</label>
             <el-radio-group v-model="paramMode" size="small">
@@ -593,6 +637,7 @@
           <label style="margin-top:12px;">结果/日志</label>
           <pre style="min-height:160px;">{{ result }}</pre>
         </div></div>
+        </div>
       </div>
     `
   };
