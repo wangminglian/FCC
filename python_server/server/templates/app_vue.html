@@ -320,6 +320,81 @@
         white-space: normal !important;
         word-break: break-word;
       }
+      .routes-view__panel {
+        display: flex;
+        flex-direction: column;
+      }
+      .routes-view__list {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        min-height: 0;
+      }
+      .routes-view__table-wrapper {
+        flex: 1;
+        min-height: 0;
+      }
+      .routes-view__table .cell {
+        white-space: normal;
+        line-height: 1.6;
+      }
+      .routes-view__primary {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .routes-view__name {
+        font-weight: 600;
+        color: var(--scripts-view-text);
+      }
+      .routes-view__path {
+        font-size: 13px;
+        color: var(--scripts-view-muted);
+        word-break: break-all;
+      }
+      .routes-view__desc {
+        color: var(--scripts-view-text);
+      }
+      .routes-view__example {
+        margin-top: 6px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .routes-view__example-label {
+        font-size: 13px;
+        color: var(--scripts-view-muted);
+      }
+      .routes-view__example-none {
+        font-size: 13px;
+        color: var(--scripts-view-muted);
+      }
+      .routes-view__script {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 13px;
+      }
+      .routes-view__script-name {
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--scripts-view-text);
+      }
+      .routes-view__entry,
+      .routes-view__methods {
+        color: var(--scripts-view-muted);
+      }
+      .routes-view__alert {
+        margin-bottom: 8px;
+      }
+      .routes-view mark {
+        background: rgba(79, 70, 229, 0.16);
+        color: var(--scripts-view-primary);
+        border-radius: 4px;
+        padding: 0 2px;
+      }
       .scripts-list__primary {
         display: flex;
         flex-direction: column;
@@ -486,10 +561,14 @@
       },
       routes: {
         title:'\u8def\u7531\u5217\u8868',
+        subtitle:'\u7edf\u4e00\u7ba1\u7406\u52a8\u6001\u8def\u7531\uff0c\u652f\u6301\u5feb\u901f\u68c0\u7d22',
         tip:'\u52a8\u6001\u8def\u7531\uff0c\u5339\u914d /invoke/*',
         add:'\u65b0\u589e\u8def\u7531',
+        refresh:'\u5237\u65b0\u5217\u8868',
+        search:'\u641c\u7d22\u8def\u7531\u540d\u79f0\u3001\u8def\u5f84\u6216\u811a\u672c',
         nameLabel:'\u8def\u7531\u540d\u79f0',
         descLabel:'\u8def\u7531\u63cf\u8ff0',
+        listSummary:'\u5171 {total} \u6761\u8def\u7531\uff0c{active} \u6761\u5904\u4e8e\u542f\u7528',
         paramsExample:'\u4f20\u5165\u53c2\u6570\u6848\u4f8b',
         paramsExamplePlaceholder:'\u4f8b\u5982 {"params": {"name": "\u6d4b\u8bd5"}}',
         viewExample:'\u67e5\u770b\u6848\u4f8b',
@@ -586,10 +665,14 @@
       },
       routes: {
         title:'Routes',
+        subtitle:'Manage dynamic routes consistently and search quickly',
         tip:'Dynamic routes matching /invoke/*',
         add:'New Route',
+        refresh:'Refresh',
+        search:'Search by name, path, or script',
         nameLabel:'Route Name',
         descLabel:'Route Description',
+        listSummary:'{total} routes found, {active} active',
         paramsExample:'Params Example',
         paramsExamplePlaceholder:'e.g. {"params": {"name": "demo"}}',
         viewExample:'View Example',
@@ -2172,65 +2255,357 @@
   const RoutesView = {
     name:'RoutesView',
     setup(){
+      const q = ref('');
       const routes = ref([]);
+      const loading = ref(false);
       const err = ref('');
-      async function load(){ const r = await apiFetch('/api/routes'); if(r.status===200) routes.value = r.json.data||[]; else err.value = r.text||('HTTP '+r.status); }
-      async function toggle(it){ const r = await apiFetch('/api/routes/'+it.id+':toggle', {method:'POST', body: JSON.stringify({active: !it.active})}); if(r.status===200) load(); else Alert('切换失败: '+(r.json?.message||r.text), 'error'); }
-      async function delRoute(it){ try{ await Confirm(t('routes.confirmDel')); }catch(_){ return; } const r = await apiFetch('/api/routes/'+it.id, {method:'DELETE'}); if(r.status===200) load(); else Alert('删除失败: '+(r.json?.message||r.text),'error'); }
-      function add(){ navTo('route-edit', {isNew:true}); }
-      function edit(it){ navTo('route-edit', {rid: it.id}); }
+      const currentPage = ref(1);
+      const pageSize = ref(10);
+      const pageSizeOptions = [10, 20, 50];
+      const normalizedQuery = computed(()=> (q.value || '').trim().toLowerCase());
+
+      function escapeHtml(text){
+        return String(text)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function highlightMatch(text){
+        const raw = text === null || text === undefined ? '' : String(text);
+        const safe = escapeHtml(raw);
+        const keyword = normalizedQuery.value;
+        if(!keyword){
+          return safe;
+        }
+        const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if(!escaped){
+          return safe;
+        }
+        try{
+          const reg = new RegExp(escaped, 'ig');
+          return safe.replace(reg, match=>`<mark>${match}</mark>`);
+        }catch(_){
+          return safe;
+        }
+      }
+
+      function formatMethods(list){
+        if(!Array.isArray(list) || !list.length){
+          return '--';
+        }
+        return list.join(', ');
+      }
+
+      const filteredRoutes = computed(()=>{
+        if(!Array.isArray(routes.value)){
+          return [];
+        }
+        const keyword = normalizedQuery.value;
+        if(!keyword){
+          return routes.value.slice();
+        }
+        return routes.value.filter(item=>{
+          if(!item){
+            return false;
+          }
+          const fields = [
+            (item.name || '').toLowerCase(),
+            (item.path || '').toLowerCase(),
+            (item.description || '').toLowerCase(),
+            (item.script || '').toLowerCase(),
+            (item.entry || '').toLowerCase(),
+            Array.isArray(item.methods) ? item.methods.join(',').toLowerCase() : ''
+          ];
+          return fields.some(field=>field.includes(keyword));
+        });
+      });
+
+      const activeCount = computed(()=> filteredRoutes.value.filter(item=>item && item.active).length);
+
+      const pagedRoutes = computed(()=>{
+        const list = filteredRoutes.value;
+        const size = pageSize.value || (list.length ? list.length : 1);
+        const page = currentPage.value || 1;
+        if(!list.length){
+          return [];
+        }
+        const start = (page - 1) * size;
+        return list.slice(start, start + size);
+      });
+
+      const summaryText = computed(()=>{
+        const template = t('routes.listSummary') || '';
+        return template
+          .replace('{total}', String(filteredRoutes.value.length || 0))
+          .replace('{active}', String(activeCount.value || 0));
+      });
+
+      async function load(){
+        loading.value = true;
+        err.value = '';
+        try{
+          const r = await apiFetch('/api/routes');
+          if(r.status===200){
+            routes.value = Array.isArray(r.json?.data) ? r.json.data : [];
+          }else{
+            err.value = r.json?.message || r.text || ('HTTP '+r.status);
+          }
+        }catch(error){
+          err.value = error?.message || String(error);
+        }finally{
+          loading.value = false;
+        }
+      }
+
+      function add(){
+        navTo('route-edit', {isNew:true});
+      }
+
+      function edit(it){
+        navTo('route-edit', {rid: it.id});
+      }
+
+      async function toggle(it){
+        if(!it || !it.id){
+          return;
+        }
+        const r = await apiFetch('/api/routes/'+it.id+':toggle', {method:'POST', body: JSON.stringify({active: !it.active})});
+        if(r.status===200){
+          await load();
+        }else{
+          Alert(t('routes.failed')+': '+(r.json?.message||r.text),'error');
+        }
+      }
+
+      async function delRoute(it){
+        if(!it || !it.id){
+          return;
+        }
+        try{
+          await Confirm(t('routes.confirmDel'));
+        }catch(_){
+          return;
+        }
+        const r = await apiFetch('/api/routes/'+it.id, {method:'DELETE'});
+        if(r.status===200){
+          await load();
+        }else{
+          Alert(t('routes.failed')+': '+(r.json?.message||r.text),'error');
+        }
+      }
+
+      function handlePageChange(page){
+        currentPage.value = page || 1;
+      }
+
+      function handlePageSizeChange(size){
+        pageSize.value = size || 10;
+        currentPage.value = 1;
+      }
+
+      function clearErr(){
+        err.value = '';
+      }
+
+      watch(q, ()=>{
+        currentPage.value = 1;
+      });
+
+      watch([filteredRoutes, pageSize], ([list, size])=>{
+        const total = Array.isArray(list) ? list.length : 0;
+        const sizeVal = size || (total || 1);
+        if(!total){
+          currentPage.value = 1;
+          return;
+        }
+        const maxPage = Math.max(1, Math.ceil(total / sizeVal));
+        if(currentPage.value > maxPage){
+          currentPage.value = maxPage;
+        }
+        if(currentPage.value < 1){
+          currentPage.value = 1;
+        }
+      }, { immediate: true });
+
       onMounted(load);
-      return { t, routes, err, add, edit, toggle, delRoute };
+      return {
+        t,
+        q,
+        loading,
+        err,
+        routes,
+        filteredRoutes,
+        pagedRoutes,
+        currentPage,
+        pageSize,
+        pageSizeOptions,
+        activeCount,
+        summaryText,
+        highlightMatch,
+        formatMethods,
+        add,
+        edit,
+        toggle,
+        delRoute,
+        handlePageChange,
+        handlePageSizeChange,
+        clearErr,
+        load
+      };
     },
     template:`
-      <div class="card"><div class="card-body">
-        <div class="toolbar">
-          <el-tag type="info">{{ t('routes.tip') }}</el-tag>
-          <el-button type="primary" @click="add">{{ t('routes.add') }}</el-button>
-        </div>
-        <el-table :data="routes" stripe size="small" class="routes-table" style="width:100%;">
-          <el-table-column :label="t('routes.nameLabel')" min-width="220">
-            <template #default="scope">
-              <div class="route-basic">
-                <span class="route-name">{{ scope.row.name || '--' }}</span>
-                <span class="route-path">{{ scope.row.path || '--' }}</span>
+      <div class="routes-view scripts-view">
+        <section class="scripts-view__header">
+          <div class="scripts-view__header-top">
+            <div class="scripts-view__heading">
+              <h2 class="scripts-view__title">{{ t('routes.title') }}</h2>
+              <p class="scripts-view__subtitle">{{ t('routes.subtitle') }}</p>
+            </div>
+            <el-input
+              v-model.trim="q"
+              class="scripts-view__search"
+              clearable
+              :placeholder="t('routes.search')">
+            </el-input>
+          </div>
+          <div class="scripts-view__header-actions">
+            <el-tag type="info">{{ t('routes.tip') }}</el-tag>
+            <el-button
+              size="small"
+              plain
+              :loading="loading"
+              @click="load">
+              {{ t('routes.refresh') }}
+            </el-button>
+            <el-button
+              type="primary"
+              size="small"
+              @click="add">
+              {{ t('routes.add') }}
+            </el-button>
+          </div>
+        </section>
+        <el-row class="scripts-view__content" :gutter="20">
+          <el-col :span="24">
+            <el-card class="scripts-view__panel routes-view__panel" shadow="never">
+              <template #header>
+                <div class="scripts-view__panel-header scripts-view__panel-header--list">
+                  <div class="scripts-view__panel-heading">
+                    <span class="scripts-view__panel-title">{{ t('routes.title') }}</span>
+                    <span class="scripts-view__panel-sub">{{ summaryText }}</span>
+                  </div>
+                  <div class="scripts-view__header-actions">
+                    <el-button
+                      size="small"
+                      plain
+                      :loading="loading"
+                      @click="load">
+                      {{ t('routes.refresh') }}
+                    </el-button>
+                    <el-button
+                      size="small"
+                      type="primary"
+                      @click="add">
+                      {{ t('routes.add') }}
+                    </el-button>
+                  </div>
+                </div>
+              </template>
+              <div class="routes-view__list">
+                <el-alert
+                  v-if="err"
+                  class="routes-view__alert"
+                  :title="err"
+                  type="error"
+                  show-icon
+                  closable
+                  @close="clearErr"/>
+                <div class="scripts-view__table-wrapper routes-view__table-wrapper" v-if="pagedRoutes.length">
+                  <el-table
+                    :data="pagedRoutes"
+                    size="small"
+                    class="scripts-view__table routes-view__table"
+                    row-key="id"
+                    stripe
+                    :header-row-class-name="()=>'scripts-view__table-header'"
+                    v-loading="loading">
+                    <el-table-column :label="t('routes.nameLabel')" min-width="200">
+                      <template #default="{ row }">
+                        <div class="routes-view__primary">
+                          <span class="routes-view__name" :title="row.name" v-html="highlightMatch(row.name || '--')"></span>
+                          <span class="routes-view__path" :title="row.path" v-html="highlightMatch(row.path || '--')"></span>
+                        </div>
+                      </template>
+                    </el-table-column>
+                    <el-table-column :label="t('routes.descLabel')" min-width="220">
+                      <template #default="{ row }">
+                        <div class="routes-view__desc" v-html="highlightMatch(row.description || t('common.none'))"></div>
+                        <div class="routes-view__example">
+                          <span class="routes-view__example-label">{{ t('routes.paramsExample') }}：</span>
+                          <el-popover
+                            v-if="row.params_example"
+                            placement="top"
+                            trigger="hover"
+                            :width="360">
+                            <pre class="route-example-preview">{{ row.params_example }}</pre>
+                            <template #reference>
+                              <el-tag size="small" type="info">{{ t('routes.viewExample') }}</el-tag>
+                            </template>
+                          </el-popover>
+                          <span v-else class="routes-view__example-none">{{ t('common.none') }}</span>
+                        </div>
+                      </template>
+                    </el-table-column>
+                    <el-table-column :label="t('routes.script')" min-width="220">
+                      <template #default="{ row }">
+                        <div class="routes-view__script">
+                          <span class="routes-view__script-name" :title="row.script" v-html="highlightMatch(row.script || '--')"></span>
+                          <span class="routes-view__entry">{{ t('routes.entry') }}：<span v-html="highlightMatch(row.entry || '--')"></span></span>
+                          <span class="routes-view__methods">{{ t('routes.methods') }}：<span v-html="highlightMatch(formatMethods(row.methods))"></span></span>
+                        </div>
+                      </template>
+                    </el-table-column>
+                    <el-table-column :label="t('routes.status')" width="120" align="center">
+                      <template #default="{ row }">
+                        <el-tag :type="row.active ? 'success' : 'info'">
+                          {{ row.active ? t('routes.active') : t('routes.inactive') }}
+                        </el-tag>
+                      </template>
+                    </el-table-column>
+                    <el-table-column :label="t('scripts.ops')" width="200" align="right">
+                      <template #default="{ row }">
+                        <el-button size="small" type="primary" text @click="edit(row)">{{ t('common.edit') }}</el-button>
+                        <el-button size="small" type="primary" text @click="toggle(row)">{{ row.active ? t('routes.inactive') : t('routes.active') }}</el-button>
+                        <el-button size="small" type="danger" text @click="delRoute(row)">{{ t('common.delete') }}</el-button>
+                      </template>
+                    </el-table-column>
+                  </el-table>
+                </div>
+                <el-empty
+                  v-else-if="!loading"
+                  class="scripts-view__empty-tip"
+                  :description="t('common.none')"/>
+                <div
+                  v-if="filteredRoutes.length"
+                  class="scripts-view__pagination">
+                  <el-pagination
+                    background
+                    layout="total, sizes, prev, pager, next, jumper"
+                    :current-page="currentPage"
+                    :page-size="pageSize"
+                    :page-sizes="pageSizeOptions"
+                    :total="filteredRoutes.length"
+                    @size-change="handlePageSizeChange"
+                    @current-change="handlePageChange"/>
+                </div>
               </div>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('routes.descLabel')" min-width="260">
-            <template #default="scope">
-              <div class="route-desc">{{ scope.row.description || t('common.none') }}</div>
-              <div class="route-extra">
-                <span class="route-extra-label">{{ t('routes.paramsExample') }}：</span>
-                <el-popover v-if="scope.row.params_example" placement="top" trigger="hover" :width="360">
-                  <pre class="route-example-preview">{{ scope.row.params_example }}</pre>
-                  <template #reference>
-                    <el-tag size="small" type="info">{{ t('routes.viewExample') }}</el-tag>
-                  </template>
-                </el-popover>
-                <span v-else class="route-extra-none">{{ t('common.none') }}</span>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('routes.script')" min-width="220">
-            <template #default="scope">
-              <div class="route-script">{{ scope.row.script || '--' }}</div>
-              <div class="route-entry">{{ t('routes.entry') }}：{{ scope.row.entry || '--' }}</div>
-              <div class="route-methods">{{ t('routes.methods') }}：{{ (scope.row.methods||[]).join(',') || '--' }}</div>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('routes.status')" width="100"><template #default="s">{{ s.row.active? t('routes.active'): t('routes.inactive') }}</template></el-table-column>
-          <el-table-column :label="t('scripts.ops')" width="240">
-            <template #default="scope">
-              <el-button size="small" @click="edit(scope.row)">{{ t('common.edit') }}</el-button>
-              <el-button size="small" @click="toggle(scope.row)">{{ scope.row.active? t('routes.inactive'): t('routes.active') }}</el-button>
-              <el-button size="small" type="danger" @click="delRoute(scope.row)">{{ t('common.delete') }}</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-        <el-empty v-if="!err && routes.length===0" :description="t('common.none')" />
-        <el-alert v-if="err" :title="err" type="error" show-icon style="margin-top:8px;"/>
-      </div></div>
+            </el-card>
+          </el-col>
+        </el-row>
+      </div>
     `
   };
 
