@@ -588,6 +588,12 @@
         copyDone:'\u5df2\u590d\u5236\u5230\u526a\u8d34\u677f',
         copyFail:'\u590d\u5236\u5931\u8d25\uff0c\u8bf7\u624b\u52a8\u590d\u5236',
         copyEmpty:'\u6682\u65e0\u53ef\u590d\u5236\u5185\u5bb9',
+        selected:'\u5df2\u9009 {count} \u6761',
+        noSelection:'\u8bf7\u5148\u52fe\u9009\u8def\u7531',
+        batchDelete:'\u6279\u91cf\u5220\u9664',
+        confirmBatchDel:'\u786e\u8ba4\u5220\u9664\u9009\u4e2d\u7684 {count} \u6761\u8def\u7531\uff1f',
+        batchDeleteSuccess:'\u5df2\u5220\u9664 {count} \u6761\u8def\u7531',
+        batchDeletePartial:'\u90e8\u5206\u8def\u7531\u5220\u9664\u5931\u8d25\uff1a{names}',
         path:'\u8def\u5f84',
         methods:'\u8bf7\u6c42\u65b9\u6cd5',
         script:'\u811a\u672c',
@@ -698,6 +704,12 @@
         copyDone:'Copied to clipboard',
         copyFail:'Copy failed, please copy manually',
         copyEmpty:'Nothing to copy',
+        selected:'Selected {count}',
+        noSelection:'Please select routes first',
+        batchDelete:'Delete Selected',
+        confirmBatchDel:'Delete {count} selected routes?',
+        batchDeleteSuccess:'Deleted {count} routes',
+        batchDeletePartial:'Failed to delete: {names}',
         path:'Path',
         methods:'Methods',
         script:'Script',
@@ -2324,11 +2336,34 @@
       const routes = ref([]);
       const loading = ref(false);
       const err = ref('');
+      const tableRef = ref(null);
+      const selectedRoutes = ref([]);
+      const batchDeleting = ref(false);
       const currentPage = ref(1);
       const pageSize = ref(10);
       const pageSizeOptions = [10, 20, 50];
       const normalizedQuery = computed(()=> (q.value || '').trim().toLowerCase());
       const { copy: copyClipboard, copying: clipboardBusy } = useClipboard();
+      const hasSelection = computed(()=>selectedRoutes.value.length > 0);
+      const selectionSummary = computed(()=>{
+        const count = selectedRoutes.value.length;
+        if(!count){
+          return '';
+        }
+        const template = t('routes.selected');
+        if(typeof template === 'string'){
+          return template.replace('{count}', String(count));
+        }
+        return `Selected ${count}`;
+      });
+      function clearSelection(){
+        selectedRoutes.value = [];
+        nextTick(()=>{
+          if(tableRef.value && typeof tableRef.value.clearSelection === 'function'){
+            tableRef.value.clearSelection();
+          }
+        });
+      }
 
       function escapeHtml(text){
         return String(text)
@@ -2447,6 +2482,7 @@
           err.value = error?.message || String(error);
         }finally{
           loading.value = false;
+          clearSelection();
         }
       }
 
@@ -2485,6 +2521,67 @@
         }else{
           Alert(t('routes.failed')+': '+(r.json?.message||r.text),'error');
         }
+      }
+
+      function handleSelectionChange(list){
+        selectedRoutes.value = Array.isArray(list) ? list.slice() : [];
+      }
+
+      function buildCountMessage(template, count){
+        if(typeof template !== 'string' || !template){
+          return template;
+        }
+        return template.replace('{count}', String(count));
+      }
+
+      async function batchDeleteSelected(){
+        const rawList = Array.isArray(selectedRoutes.value) ? selectedRoutes.value : [];
+        const list = rawList.filter(item=>item && item.id);
+        if(!list.length){
+          Alert(t('routes.noSelection'), 'warning');
+          return;
+        }
+        const count = list.length;
+        let confirmText = buildCountMessage(t('routes.confirmBatchDel'), count);
+        if(!confirmText){
+          confirmText = buildCountMessage(t('routes.confirmDel'), count) || 'Confirm?';
+        }
+        try{
+          await Confirm(confirmText);
+        }catch(_){
+          return;
+        }
+        batchDeleting.value = true;
+        const failedNames = [];
+        try{
+          for(const item of list){
+            const res = await apiFetch('/api/routes/'+item.id, {method:'DELETE'});
+            if(res.status!==200){
+              failedNames.push(item.name || item.path || String(item.id));
+            }
+          }
+        }finally{
+          batchDeleting.value = false;
+        }
+        if(failedNames.length){
+          let msg = t('routes.batchDeletePartial');
+          if(typeof msg === 'string'){
+            msg = msg.replace('{names}', failedNames.join(', '));
+            msg = msg.replace('{count}', String(count - failedNames.length));
+          }else{
+            msg = 'Some routes failed to delete: '+failedNames.join(', ');
+          }
+          Alert(msg, 'warning');
+        }else{
+          let msg = t('routes.batchDeleteSuccess');
+          if(typeof msg === 'string'){
+            msg = msg.replace('{count}', String(count));
+          }else{
+            msg = `Deleted ${count} routes`;
+          }
+          Alert(msg, 'success');
+        }
+        await load();
       }
 
       function handlePageChange(page){
@@ -2534,6 +2631,10 @@
         pageSizeOptions,
         activeCount,
         summaryText,
+        tableRef,
+        hasSelection,
+        selectionSummary,
+        batchDeleting,
         clipboardBusy,
         highlightMatch,
         formatMethods,
@@ -2543,6 +2644,8 @@
         edit,
         toggle,
         delRoute,
+        handleSelectionChange,
+        batchDeleteSelected,
         handlePageChange,
         handlePageSizeChange,
         clearErr,
@@ -2566,12 +2669,27 @@
           </div>
           <div class="scripts-view__header-actions">
             <el-tag type="info">{{ t('routes.tip') }}</el-tag>
+            <el-tag
+              v-if="hasSelection"
+              type="warning"
+              effect="plain">
+              {{ selectionSummary }}
+            </el-tag>
             <el-button
               size="small"
               plain
               :loading="loading"
               @click="load">
               {{ t('routes.refresh') }}
+            </el-button>
+            <el-button
+              size="small"
+              type="danger"
+              plain
+              :disabled="!hasSelection || batchDeleting"
+              :loading="batchDeleting"
+              @click="batchDeleteSelected">
+              {{ t('routes.batchDelete') }}
             </el-button>
             <el-button
               type="primary"
@@ -2598,6 +2716,21 @@
                       @click="load">
                       {{ t('routes.refresh') }}
                     </el-button>
+                    <el-tag
+                      v-if="hasSelection"
+                      type="warning"
+                      effect="plain">
+                      {{ selectionSummary }}
+                    </el-tag>
+                    <el-button
+                      size="small"
+                      type="danger"
+                      plain
+                      :disabled="!hasSelection || batchDeleting"
+                      :loading="batchDeleting"
+                      @click="batchDeleteSelected">
+                      {{ t('routes.batchDelete') }}
+                    </el-button>
                     <el-button
                       size="small"
                       type="primary"
@@ -2618,13 +2751,16 @@
                   @close="clearErr"/>
                 <div class="scripts-view__table-wrapper routes-view__table-wrapper" v-if="pagedRoutes.length">
                   <el-table
+                    ref="tableRef"
                     :data="pagedRoutes"
                     size="small"
                     class="scripts-view__table routes-view__table"
                     row-key="id"
                     stripe
                     :header-row-class-name="()=>'scripts-view__table-header'"
-                    v-loading="loading">
+                    v-loading="loading || batchDeleting"
+                    @selection-change="handleSelectionChange">
+                    <el-table-column type="selection" width="55" align="center"></el-table-column>
                     <el-table-column :label="t('routes.nameLabel')" min-width="200">
                       <template #default="{ row }">
                         <div class="routes-view__primary">
