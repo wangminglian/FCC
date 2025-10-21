@@ -353,6 +353,16 @@
         color: var(--scripts-view-muted);
         word-break: break-all;
       }
+      .routes-view__path-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .routes-view__copy-btn {
+        padding: 0 8px;
+        height: 24px;
+      }
       .routes-view__desc {
         color: var(--scripts-view-text);
       }
@@ -572,6 +582,12 @@
         paramsExample:'\u4f20\u5165\u53c2\u6570\u6848\u4f8b',
         paramsExamplePlaceholder:'\u4f8b\u5982 {"params": {"name": "\u6d4b\u8bd5"}}',
         viewExample:'\u67e5\u770b\u6848\u4f8b',
+        copyTip:'\u70b9\u51fb\u590d\u5236\u5230\u526a\u8d34\u677f',
+        copyPath:'\u590d\u5236\u5730\u5740',
+        copyExample:'\u590d\u5236\u6848\u4f8b',
+        copyDone:'\u5df2\u590d\u5236\u5230\u526a\u8d34\u677f',
+        copyFail:'\u590d\u5236\u5931\u8d25\uff0c\u8bf7\u624b\u52a8\u590d\u5236',
+        copyEmpty:'\u6682\u65e0\u53ef\u590d\u5236\u5185\u5bb9',
         path:'\u8def\u5f84',
         methods:'\u8bf7\u6c42\u65b9\u6cd5',
         script:'\u811a\u672c',
@@ -676,6 +692,12 @@
         paramsExample:'Params Example',
         paramsExamplePlaceholder:'e.g. {"params": {"name": "demo"}}',
         viewExample:'View Example',
+        copyTip:'Copy to clipboard',
+        copyPath:'Copy Path',
+        copyExample:'Copy Example',
+        copyDone:'Copied to clipboard',
+        copyFail:'Copy failed, please copy manually',
+        copyEmpty:'Nothing to copy',
         path:'Path',
         methods:'Methods',
         script:'Script',
@@ -738,6 +760,49 @@
       // 忽略写入异常
     }
     return normalized;
+  }
+
+  // 通用剪贴板封装，优先使用现代 API 并在受限环境降级
+  function useClipboard(){
+    const busy = ref(false);
+    async function copy(raw){
+      const text = raw == null ? '' : String(raw);
+      if(!text){
+        return false;
+      }
+      if(busy.value){
+        return false;
+      }
+      busy.value = true;
+      let success = false;
+      try{
+        if(window.navigator && window.navigator.clipboard && window.navigator.clipboard.writeText){
+          await window.navigator.clipboard.writeText(text);
+          success = true;
+        }else{
+          const textarea = document.createElement('textarea');
+          textarea.value = text;
+          textarea.style.position = 'fixed';
+          textarea.style.opacity = '0';
+          document.body.appendChild(textarea);
+          textarea.focus();
+          textarea.select();
+          try{
+            success = document.execCommand('copy');
+          }catch(err){
+            console.error('execCommand copy failed', err);
+          }finally{
+            document.body.removeChild(textarea);
+          }
+        }
+      }catch(err){
+        console.error('clipboard api failed', err);
+      }finally{
+        busy.value = false;
+      }
+      return success;
+    }
+    return { copying: busy, copy };
   }
 
   function extractFolderFromScriptName(fullName){
@@ -2263,6 +2328,7 @@
       const pageSize = ref(10);
       const pageSizeOptions = [10, 20, 50];
       const normalizedQuery = computed(()=> (q.value || '').trim().toLowerCase());
+      const { copy: copyClipboard, copying: clipboardBusy } = useClipboard();
 
       function escapeHtml(text){
         return String(text)
@@ -2299,6 +2365,26 @@
         return list.join(', ');
       }
 
+      async function copyRoutePath(rawPath){
+        const text = (rawPath || '').toString().trim();
+        if(!text){
+          Alert(t('routes.copyEmpty'), 'warning');
+          return;
+        }
+        const ok = await copyClipboard(text);
+        Alert(ok ? t('routes.copyDone') : t('routes.copyFail'), ok ? 'success' : 'error');
+      }
+
+      async function copyRouteExample(rawExample){
+        const text = rawExample == null ? '' : String(rawExample);
+        if(!text){
+          Alert(t('routes.copyEmpty'), 'warning');
+          return;
+        }
+        const ok = await copyClipboard(text);
+        Alert(ok ? t('routes.copyDone') : t('routes.copyFail'), ok ? 'success' : 'error');
+      }
+
       const filteredRoutes = computed(()=>{
         if(!Array.isArray(routes.value)){
           return [];
@@ -2326,8 +2412,12 @@
       const activeCount = computed(()=> filteredRoutes.value.filter(item=>item && item.active).length);
 
       const pagedRoutes = computed(()=>{
-        const list = filteredRoutes.value;
-        const size = pageSize.value || (list.length ? list.length : 1);
+        const listRaw = filteredRoutes.value;
+        const list = Array.isArray(listRaw) ? listRaw : [];
+        const sizeRaw = pageSize.value;
+        const size = (typeof sizeRaw === 'number' && sizeRaw > 0)
+          ? sizeRaw
+          : (list.length ? list.length : 1);
         const page = currentPage.value || 1;
         if(!list.length){
           return [];
@@ -2444,8 +2534,11 @@
         pageSizeOptions,
         activeCount,
         summaryText,
+        clipboardBusy,
         highlightMatch,
         formatMethods,
+        copyRoutePath,
+        copyRouteExample,
         add,
         edit,
         toggle,
@@ -2536,7 +2629,22 @@
                       <template #default="{ row }">
                         <div class="routes-view__primary">
                           <span class="routes-view__name" :title="row.name" v-html="highlightMatch(row.name || '--')"></span>
-                          <span class="routes-view__path" :title="row.path" v-html="highlightMatch(row.path || '--')"></span>
+                          <div class="routes-view__path-row">
+                            <span class="routes-view__path" :title="row.path" v-html="highlightMatch(row.path || '--')"></span>
+                            <template v-if="row.path">
+                              <el-tooltip :content="t('routes.copyTip')" placement="top">
+                                <el-button
+                                  class="routes-view__copy-btn"
+                                  type="primary"
+                                  link
+                                  size="small"
+                                  :disabled="clipboardBusy"
+                                  @click="copyRoutePath(row.path)">
+                                  {{ t('routes.copyPath') }}
+                                </el-button>
+                              </el-tooltip>
+                            </template>
+                          </div>
                         </div>
                       </template>
                     </el-table-column>
@@ -2545,16 +2653,28 @@
                         <div class="routes-view__desc" v-html="highlightMatch(row.description || t('common.none'))"></div>
                         <div class="routes-view__example">
                           <span class="routes-view__example-label">{{ t('routes.paramsExample') }}：</span>
-                          <el-popover
-                            v-if="row.params_example"
-                            placement="top"
-                            trigger="hover"
-                            :width="360">
-                            <pre class="route-example-preview">{{ row.params_example }}</pre>
-                            <template #reference>
-                              <el-tag size="small" type="info">{{ t('routes.viewExample') }}</el-tag>
-                            </template>
-                          </el-popover>
+                          <template v-if="row.params_example">
+                            <el-popover
+                              placement="top"
+                              trigger="hover"
+                              :width="360">
+                              <pre class="route-example-preview">{{ row.params_example }}</pre>
+                              <template #reference>
+                                <el-tag size="small" type="info">{{ t('routes.viewExample') }}</el-tag>
+                              </template>
+                            </el-popover>
+                            <el-tooltip :content="t('routes.copyTip')" placement="top">
+                              <el-button
+                                class="routes-view__copy-btn"
+                                type="primary"
+                                link
+                                size="small"
+                                :disabled="clipboardBusy"
+                                @click="copyRouteExample(row.params_example)">
+                                {{ t('routes.copyExample') }}
+                              </el-button>
+                            </el-tooltip>
+                          </template>
                           <span v-else class="routes-view__example-none">{{ t('common.none') }}</span>
                         </div>
                       </template>
