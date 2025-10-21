@@ -628,6 +628,44 @@
   const Msg = (opts)=>ElementPlus.ElMessage(opts);
   const Alert = (msg, type='info')=>Msg({ message: msg, type });
   const Confirm = (message, title='Confirm')=>ElementPlus.ElMessageBox.confirm(message, title, { type:'warning' });
+  const LAST_SCRIPT_FOLDER_KEY = 'pysv.last_script_folder';
+
+  function normalizeFolderPath(input){
+    return (input || '').toString().replace(/\\/g, '/').split('/').filter(Boolean).join('/');
+  }
+
+  function loadLastScriptFolder(){
+    try{
+      return normalizeFolderPath(localStorage.getItem(LAST_SCRIPT_FOLDER_KEY) || '');
+    }catch(_){
+      // 忽略读取异常
+      return '';
+    }
+  }
+
+  function rememberLastScriptFolder(path){
+    const normalized = normalizeFolderPath(path);
+    try{
+      if(normalized){
+        localStorage.setItem(LAST_SCRIPT_FOLDER_KEY, normalized);
+      }else{
+        localStorage.removeItem(LAST_SCRIPT_FOLDER_KEY);
+      }
+    }catch(_){
+      // 忽略写入异常
+    }
+    return normalized;
+  }
+
+  function extractFolderFromScriptName(fullName){
+    const normalized = normalizeFolderPath(fullName);
+    if(!normalized){
+      return '';
+    }
+    const segments = normalized.split('/');
+    segments.pop();
+    return segments.join('/');
+  }
 
   // Router helpers
   function buildPath(view, params){
@@ -727,9 +765,17 @@
       const scripts = ref([]);
       const folders = ref([]);
       const treeRef = ref(null);
-      const selectedFolderPath = ref('');
-      const currentNodeKey = ref('root');
-      const activeNode = ref({ type:'root', display: t('scripts.root'), path:'' });
+      const selectedFolderPath = ref(loadLastScriptFolder());
+      const currentNodeKey = ref(selectedFolderPath.value ? ('folder:'+selectedFolderPath.value) : 'root');
+      function buildInitialActiveNode(folderPath){
+        if(!folderPath){
+          return { type:'root', display: t('scripts.root'), path:'' };
+        }
+        const segments = folderPath.split('/');
+        const label = segments.length ? segments[segments.length - 1] : folderPath;
+        return { type:'folder', display: label, path: folderPath };
+      }
+      const activeNode = ref(buildInitialActiveNode(selectedFolderPath.value));
       const draggingScript = ref(null);
       const dragOverKey = ref('');
       const tableRef = ref(null);
@@ -1409,7 +1455,12 @@
         resetTableSelection();
         load();
       });
-      watch(selectedFolderPath, ()=>{
+      watch(selectedFolderPath, (path)=>{
+        const normalized = rememberLastScriptFolder(path);
+        if(normalized !== path){
+          selectedFolderPath.value = normalized;
+          return;
+        }
         currentPage.value = 1;
         resetTableSelection();
       });
@@ -1903,6 +1954,11 @@
             syncingFromForm = false;
           }
         });
+        function rememberCurrentFolder(){
+          const targetName = name.value || originalName.value || '';
+          const folder = extractFolderFromScriptName(targetName);
+          rememberLastScriptFolder(folder);
+        }
         async function init(){
           if(!isNew.value && originalName.value){
             const r = await apiFetch('/api/scripts/'+encodeURIComponent(originalName.value));
@@ -1925,6 +1981,7 @@
                 }
               }
             }
+            rememberCurrentFolder();
           }
           if(paramMode.value === 'form'){
             prepareFormItemsFromJson();
@@ -2004,6 +2061,7 @@
           }else{
             paramFormError.value = '';
           }
+          rememberCurrentFolder();
           andTest? await testRun() : Alert(t('scripts.saved'), 'success');
         }
         else { Alert(t('scripts.saveFailed')+': '+(r.json?.message||r.text), 'error'); }
@@ -2030,7 +2088,10 @@
         const r = await apiFetch('/api/scripts/'+encodeURIComponent(name.value)+':test', {method:'POST', body: JSON.stringify({params: body})});
         result.value = JSON.stringify(r.json||r.text, null, 2);
       }
-      function back(){ navTo('scripts'); }
+      function back(){
+        rememberCurrentFolder();
+        navTo('scripts');
+      }
       onMounted(init);
       return { t, isNew, name, description, content, params, paramMode, paramItems, PARAM_TYPE_OPTIONS, paramFormError, result, save, testRun, back, editorRef, jsonRef, isEditorExpanded, isImmersive, enterImmersive, exitImmersive, addParamItem, removeParamItem, copyParamReference, onParamTypeChange };
     },
